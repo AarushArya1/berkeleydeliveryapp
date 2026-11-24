@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { StatusPill, storeLabel } from "@/components/order-bits";
 import { Card, PageSkeleton } from "@/components/ui";
@@ -46,7 +46,7 @@ function median(xs: number[]) {
 
 async function Dashboard() {
   const { profile } = await getMember();
-  if (!profile.is_admin) redirect("/wishlist");
+  if (!profile.is_admin || profile.status !== "active") notFound();
   await runMaintenance();
 
   const db = admin();
