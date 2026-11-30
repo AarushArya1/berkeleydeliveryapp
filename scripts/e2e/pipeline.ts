@@ -1,0 +1,313 @@
+// End-to-end test of the order pipeline against the Supabase project in .env.local:
+// wishlist request -> runner claims -> receipt photo -> handoff code -> completed.
+//
+// It calls the real state machine in src/lib/orders.ts (the same functions the
+// server actions call), reads data as each signed-in user through Row Level
+// Security, and, if E2E_BASE_URL is set (e.g. a running `next dev`), loads the
+// actual pages as each user. Everything it creates is deleted at the end, even
+// on failure.
+//
+// Run: npm run test:e2e   (optionally E2E_BASE_URL=http://localhost:3000)
+
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createServerClient } from "@supabase/ssr";
+import * as orders from "@/lib/orders";
+import { MAX_CODE_ATTEMPTS } from "@/lib/config";
+import { signedPhotoUrl } from "@/lib/storage";
+import { money } from "@/lib/format";
+import { supabasePublicKey, supabaseUrl } from "@/lib/supabase/env";
+import type { DartRequest } from "@/lib/types";
+// @ts-expect-error resolved by the esbuild alias in run.mjs
+import { flushAfter } from "next/server";
+
+const BASE_URL = process.env.E2E_BASE_URL?.replace(/\/$/, "");
+const RUN_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const ITEMS = `E2E test order ${RUN_ID}: paper towels`;
+
+const db = createClient(supabaseUrl(), process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "", {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+// --- tiny test harness -------------------------------------------------------
+
+let passed = 0;
+let failed = 0;
+function check(name: string, ok: unknown, detail?: unknown) {
+  if (ok) {
+    passed++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    failed++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail !== undefined ? `\n      got: ${JSON.stringify(detail)}` : ""}`);
+  }
+}
+function section(name: string) {
+  console.log(`\n\x1b[1m${name}\x1b[0m`);
+}
+function must<T>(r: { ok: boolean; error?: string } & T, name: string) {
+  check(name, r.ok, r.ok ? undefined : r.error);
+  if (!r.ok) throw new Error(`stopping: "${name}" failed: ${r.error}`);
+  return r;
+}
+
+// --- fixtures ----------------------------------------------------------------
+
+// Smallest valid PNG (1x1).
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+  "base64",
+);
+const photo = (name: string) => new File([PNG], `${name}.png`, { type: "image/png" });
+
+type TestUser = { id: string; email: string; password: string; client: SupabaseClient; cookie: string };
+const created: { users: string[]; requests: string[] } = { users: [], requests: [] };
+
+async function makeUser(role: "requester" | "runner"): Promise<TestUser> {
+  const email = `dart-e2e-${role}-${RUN_ID}@berkeley.edu`;
+  const password = `e2e-${crypto.randomUUID()}`;
+  const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error || !data.user) throw new Error(`createUser ${role}: ${error?.message}`);
+  created.users.push(data.user.id);
+  const now = new Date().toISOString();
+  // A fully onboarded member. 555-01xx numbers are reserved for fiction; no texts are sent locally anyway.
+  const { error: pErr } = await db
+    .from("profiles")
+    .update({
+      full_name: `E2E ${role === "runner" ? "Runner" : "Requester"}`,
+      dorm: "Unit 1",
+      phone: role === "runner" ? "+15105550101" : "+15105550102",
+      venmo_username: `e2e-${role}-${RUN_ID}`,
+      sms_consent_at: now,
+      tos_accepted_at: now,
+      home_screen_at: now,
+      ...(role === "runner" ? { runner_terms_accepted_at: now, runner_budget_cents: 3000 } : {}),
+    })
+    .eq("id", data.user.id);
+  if (pErr) throw new Error(`profile ${role}: ${pErr.message}`);
+
+  const client = createClient(supabaseUrl(), supabasePublicKey(), { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: s, error: sErr } = await client.auth.signInWithPassword({ email, password });
+  if (sErr || !s.session) throw new Error(`sign in ${role}: ${sErr?.message}`);
+  return { id: data.user.id, email, password, client, cookie: await sessionCookie(s.session) };
+}
+
+/** The Cookie header the browser would send, built by @supabase/ssr itself. */
+async function sessionCookie(session: { access_token: string; refresh_token: string }) {
+  const jar = new Map<string, string>();
+  const ssr = createServerClient(supabaseUrl(), supabasePublicKey(), {
+    cookies: {
+      getAll: () => [...jar].map(([name, value]) => ({ name, value })),
+      setAll: (list) => list.forEach(({ name, value }) => (value ? jar.set(name, value) : jar.delete(name))),
+    },
+  });
+  await ssr.auth.setSession(session);
+  return [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+}
+
+async function page(user: TestUser | null, path: string) {
+  const res = await fetch(`${BASE_URL}${path}`, { headers: user ? { cookie: user.cookie } : {}, redirect: "manual" });
+  return { status: res.status, location: res.headers.get("location"), html: await res.text() };
+}
+
+async function getReq(id: string) {
+  const { data } = await db.from("requests").select("*").eq("id", id).single<DartRequest>();
+  return data!;
+}
+
+// --- the test ----------------------------------------------------------------
+
+async function main() {
+  console.log(`Supabase: ${supabaseUrl()}   run id: ${RUN_ID}`);
+  console.log(BASE_URL ? `Pages: ${BASE_URL}` : "Pages: skipped (set E2E_BASE_URL to also load the real pages)");
+
+  section("Setup");
+  const requester = await makeUser("requester");
+  const runner = await makeUser("runner");
+  check("created an onboarded requester and runner, signed in as each", requester.cookie && runner.cookie);
+
+  // 1. Wishlist: post a request ----------------------------------------------
+  section("1. Requester posts to the wishlist");
+  const input = {
+    items: ITEMS,
+    notes: "Automated test, please ignore",
+    store: "target-shattuck",
+    zone: "Unit 1",
+    spot: "Unit 1 lobby (test)",
+    maxPriceCents: 2000,
+    durationHours: 1,
+    restrictedAck: true,
+    payAck: true,
+  };
+  check("restricted items are rejected", !(await orders.createRequest(requester.id, { ...input, items: "2 beers" })).ok);
+  check("over the $30 launch cap is rejected", !(await orders.createRequest(requester.id, { ...input, maxPriceCents: 5000 })).ok);
+  const posted = must(await orders.createRequest(requester.id, input), "request posted");
+  const id = (posted as { data: { id: string } }).data.id;
+  created.requests.push(id);
+  let req = await getReq(id);
+  check("status is open with a runner fee quoted", req.status === "open" && req.runner_fee_cents > 0, req.status);
+
+  const { data: mine } = await requester.client.from("requests").select("id").eq("requester_id", requester.id);
+  check("requester sees it on their wishlist (RLS)", mine?.some((r) => r.id === id));
+  const { data: feed } = await runner.client.from("requests").select("id").eq("status", "open").gt("expires_at", new Date().toISOString());
+  check("runner sees it in the open-orders feed (RLS)", feed?.some((r) => r.id === id));
+  const { data: spotForRunner } = await runner.client.from("request_private").select("dropoff_spot").eq("request_id", id);
+  check("runner can't see the exact drop-off spot before claiming", (spotForRunner ?? []).length === 0, spotForRunner);
+  const anon = createClient(supabaseUrl(), supabasePublicKey(), { auth: { persistSession: false } });
+  const { data: anonFeed } = await anon.from("requests").select("id").eq("id", id);
+  check("signed-out visitors can't see it", (anonFeed ?? []).length === 0);
+
+  if (BASE_URL) {
+    const w = await page(requester, "/wishlist");
+    check("/wishlist page shows the request", w.status === 200 && w.html.includes(RUN_ID), w.status);
+    const r = await page(runner, "/run");
+    check("/run page shows it to the runner", r.status === 200 && r.html.includes(RUN_ID), r.status);
+  }
+
+  // 2. Runner accepts --------------------------------------------------------
+  section("2. Runner claims the order");
+  check("requester can't claim their own request", !(await orders.claimRequest(requester.id, id, 25)).ok);
+  check("an ETA outside the options is rejected", !(await orders.claimRequest(runner.id, id, 7)).ok);
+  must(await orders.claimRequest(runner.id, id, 25), "runner claimed it");
+  await flushAfter();
+  req = await getReq(id);
+  check("status is claimed, runner set, 45-min deadline set", req.status === "claimed" && req.runner_id === runner.id && !!req.deliver_by, req.status);
+  check("a second claim fails", !(await orders.claimRequest(runner.id, id, 25)).ok);
+
+  const { data: codeRow } = await db.from("request_codes").select("code").eq("request_id", id).single();
+  const code = codeRow?.code as string;
+  check("a 4-digit handoff code was generated", /^\d{4}$/.test(code ?? ""), code);
+  const { data: codeForReq } = await requester.client.from("request_codes").select("code").eq("request_id", id);
+  check("requester can read their handoff code (RLS)", codeForReq?.[0]?.code === code);
+  const { data: codeForRunner } = await runner.client.from("request_codes").select("code").eq("request_id", id);
+  check("runner can NOT read the handoff code (RLS)", (codeForRunner ?? []).length === 0, codeForRunner);
+  const { data: spotNow } = await runner.client.from("request_private").select("dropoff_spot").eq("request_id", id);
+  check("runner can see the drop-off spot after claiming", spotNow?.[0]?.dropoff_spot === input.spot, spotNow);
+
+  const { data: claimNotes } = await db.from("notifications").select("channel, body").eq("request_id", id).eq("user_id", requester.id);
+  check("requester was notified of the claim (SMS + push logged)", (claimNotes ?? []).some((n) => n.channel === "sms") && (claimNotes ?? []).some((n) => n.channel === "push"), claimNotes);
+
+  if (BASE_URL) {
+    const o = await page(requester, `/orders/${id}`);
+    check("requester's order page shows the handoff code", o.status === 200 && o.html.includes(code), o.status);
+    const ro = await page(runner, `/orders/${id}`);
+    check("runner's order page loads", ro.status === 200 && ro.html.includes(RUN_ID), ro.status);
+  }
+
+  // 3. Receipt image ---------------------------------------------------------
+  section("3. Runner buys it and uploads the receipt");
+  check("receipt over the requester's max is rejected", !(await orders.markPurchased(runner.id, id, photo("receipt"), null, 2500)).ok);
+  check("missing receipt photo is rejected", !(await orders.markPurchased(runner.id, id, null, null, 1840)).ok);
+  const textFile = new File(["not an image"], "x.txt", { type: "text/plain" });
+  check("a non-image file is rejected", !(await orders.markPurchased(runner.id, id, textFile, null, 1840)).ok);
+  check("requester can't mark it purchased", !(await orders.markPurchased(requester.id, id, photo("receipt"), null, 1840)).ok);
+  must(await orders.markPurchased(runner.id, id, photo("receipt"), photo("items"), 1840), "receipt uploaded ($18.40)");
+  await flushAfter();
+  req = await getReq(id);
+  check("status is delivering", req.status === "delivering", req.status);
+  check("amount owed = receipt + runner fee", req.purchase_cents === 1840 && req.charged_cents === 1840 + req.runner_fee_cents, {
+    purchase: req.purchase_cents,
+    fee: req.runner_fee_cents,
+    charged: req.charged_cents,
+  });
+  const receiptUrl = await signedPhotoUrl(req.receipt_photo_path);
+  const img = receiptUrl ? await fetch(receiptUrl) : null;
+  check("receipt photo is stored and downloadable via signed URL", img?.ok && (await img.arrayBuffer()).byteLength === PNG.length, img?.status);
+  check("items photo is stored", !!req.items_photo_path);
+  const { data: publicTry } = anon.storage.from("proofs").getPublicUrl(req.receipt_photo_path!);
+  const pub = await fetch(publicTry.publicUrl);
+  check("receipt photo is NOT publicly readable without a signed URL", !pub.ok, pub.status);
+
+  must(await orders.confirmReceipt(requester.id, id), "requester confirmed the receipt");
+  check("runner can't confirm the receipt for the requester", !(await orders.confirmReceipt(runner.id, id)).ok);
+
+  if (BASE_URL) {
+    const o = await page(requester, `/orders/${id}`);
+    check(`requester's order page shows the total owed (${money(req.charged_cents)})`, o.status === 200 && o.html.includes(money(req.charged_cents)), o.status);
+  }
+
+  // 4. Handoff ---------------------------------------------------------------
+  section("4. Handoff with the 4-digit code");
+  const wrong = code === "0000" ? "1111" : "0000";
+  const bad = await orders.completeWithCode(runner.id, id, wrong);
+  check("a wrong code is rejected with tries left", !bad.ok && /tries? left/.test(bad.error ?? ""), bad);
+  const { data: attempts } = await db.from("request_codes").select("attempts").eq("request_id", id).single();
+  check("the wrong attempt was counted", attempts?.attempts === 1, attempts);
+  check("requester can't complete with the code", !(await orders.completeWithCode(requester.id, id, code)).ok);
+  must(await orders.completeWithCode(runner.id, id, ` ${code} `), "runner entered the right code");
+  await flushAfter();
+  req = await getReq(id);
+  check("order is completed via code", req.status === "completed" && req.completion_method === "code" && !!req.completed_at, req.status);
+  check("the code can't be reused", !(await orders.completeWithCode(runner.id, id, code)).ok);
+
+  // 5. After ------------------------------------------------------------------
+  section("5. Ratings and the finished order");
+  must(await orders.rateCounterpart(requester.id, id, 5, "e2e"), "requester rated the runner");
+  must(await orders.rateCounterpart(runner.id, id, 5, "e2e"), "runner rated the requester");
+  check("rating twice is rejected", !(await orders.rateCounterpart(requester.id, id, 4, "")).ok);
+  if (BASE_URL) {
+    const o = await page(requester, `/orders/${id}`);
+    check("requester's order page loads in the completed state", o.status === 200, o.status);
+    const a = await page(requester, "/admin");
+    check("a non-admin gets a 404 on /admin", a.status === 404, a.status);
+    const anonAdmin = await page(null, "/admin");
+    check("a signed-out visitor is sent to /login from /admin", anonAdmin.status >= 300 && anonAdmin.status < 400 && /\/login/.test(anonAdmin.location ?? ""), anonAdmin);
+  }
+
+  // Lock-out on too many wrong codes, on a second order --------------------------
+  section("6. Too many wrong codes locks the code");
+  const second = must(await orders.createRequest(requester.id, { ...input, items: `${ITEMS} (2)` }), "second request posted");
+  const id2 = (second as { data: { id: string } }).data.id;
+  created.requests.push(id2);
+  must(await orders.claimRequest(runner.id, id2, 15), "claimed");
+  must(await orders.markPurchased(runner.id, id2, photo("receipt"), null, 1200), "receipt uploaded");
+  const { data: c2 } = await db.from("request_codes").select("code").eq("request_id", id2).single();
+  const wrong2 = c2!.code === "0000" ? "1111" : "0000";
+  for (let i = 0; i < MAX_CODE_ATTEMPTS; i++) await orders.completeWithCode(runner.id, id2, wrong2);
+  check(`after ${MAX_CODE_ATTEMPTS} wrong codes even the right one is refused`, !(await orders.completeWithCode(runner.id, id2, c2!.code)).ok);
+  check("paying is blocked until the receipt is confirmed", !(await orders.reportPaid(requester.id, id2, "venmo")).ok);
+  must(await orders.confirmReceipt(requester.id, id2), "requester confirmed the receipt");
+  must(await orders.reportPaid(requester.id, id2, "venmo"), "requester reported paying on Venmo");
+  must(await orders.confirmPaid(runner.id, id2), "runner confirmed \"I got paid\" instead");
+  await flushAfter();
+  check("second order completed via confirmation", (await getReq(id2)).status === "completed");
+}
+
+async function cleanup() {
+  section("Cleanup");
+  await flushAfter().catch(() => {});
+  const { requests, users } = created;
+  for (const id of requests) {
+    const { data: files } = await db.storage.from("proofs").list(id);
+    if (files?.length) await db.storage.from("proofs").remove(files.map((f) => `${id}/${f.name}`));
+  }
+  if (requests.length) {
+    for (const t of ["notifications", "ratings", "disputes", "delivery_timeouts"]) await db.from(t).delete().in("request_id", requests);
+    await db.from("requests").delete().in("id", requests);
+  }
+  if (users.length) {
+    await db.from("notifications").delete().in("user_id", users);
+    await db.from("requests").delete().in("requester_id", users);
+  }
+  for (const u of users) {
+    const { error } = await db.auth.admin.deleteUser(u);
+    if (error) console.log(`  could not delete user ${u}: ${error.message}`);
+  }
+  const { count: left } = await db.from("requests").select("id", { count: "exact", head: true }).in("id", requests.length ? requests : ["00000000-0000-0000-0000-000000000000"]);
+  const { count: profilesLeft } = await db.from("profiles").select("id", { count: "exact", head: true }).like("email", `%${RUN_ID}%`);
+  console.log(`  removed ${requests.length} orders, their photos and notifications, and ${users.length} test users (${left ?? "?"} orders / ${profilesLeft ?? "?"} profiles left)`);
+}
+
+main()
+  .catch((e) => {
+    failed++;
+    console.log(`\n\x1b[31m${e instanceof Error ? e.message : e}\x1b[0m`);
+  })
+  .finally(async () => {
+    try {
+      await cleanup();
+    } catch (e) {
+      console.log(`  CLEANUP FAILED, remove test data with run id ${RUN_ID} by hand: ${e}`);
+    }
+    console.log(`\n${passed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+  });
