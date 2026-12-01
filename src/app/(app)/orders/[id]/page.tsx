@@ -7,7 +7,7 @@ import { admin } from "@/lib/supabase/admin";
 import { signedPhotoUrl } from "@/lib/storage";
 import { ratingFor, runMaintenance } from "@/lib/orders";
 import { displayName } from "@/lib/format";
-import { DISPUTE_WINDOW_HOURS, runnerBudgetCents } from "@/lib/config";
+import { DISPUTE_WINDOW_HOURS, isGrubhub, runnerBudgetCents } from "@/lib/config";
 import { payMethods } from "@/lib/pay";
 import type { DartRequest, Dispute } from "@/lib/types";
 import { RequesterView } from "./requester-view";
@@ -74,7 +74,12 @@ async function Order({ params, searchParams }: Pick<PageProps<"/orders/[id]">, "
   const db = admin();
   const [{ data: priv }, { data: codeRow }, counterpartProfile, counterpartRating, receiptPhoto, itemsPhoto, dropoffPhoto, { data: dispute }, { data: myRating }] =
     await Promise.all([
-      supabase.from("request_private").select("dropoff_spot").eq("request_id", id).maybeSingle(),
+      // The Grubhub code only exists on Grubhub pickups (migration 0007), so only ask for it there.
+      supabase
+        .from("request_private")
+        .select(isGrubhub(req.store) ? "dropoff_spot, grubhub_code" : "dropoff_spot")
+        .eq("request_id", id)
+        .maybeSingle<{ dropoff_spot: string; grubhub_code?: string | null }>(),
       // Only the requester can read their handoff code (RLS).
       isRequester ? supabase.from("request_codes").select("code").eq("request_id", id).maybeSingle() : Promise.resolve({ data: null }),
       counterpartId
@@ -102,6 +107,7 @@ async function Order({ params, searchParams }: Pick<PageProps<"/orders/[id]">, "
   const shared = {
     req,
     spot: priv?.dropoff_spot ?? null,
+    grubhubCode: priv?.grubhub_code ?? null,
     counterpart,
     receiptPhoto,
     itemsPhoto,

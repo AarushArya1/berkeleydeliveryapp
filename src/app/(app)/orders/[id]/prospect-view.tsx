@@ -42,18 +42,30 @@ export function ProspectView({
 
       <Card className="grid grid-cols-3 divide-x divide-line py-4 text-center">
         <Fact icon={<Wallet className="size-5" />} value={`~${money(req.runner_fee_cents)}`} label="You earn, est." />
-        <Fact icon={<ShoppingBag className="size-5" />} value={money(req.max_price_cents)} label="You front, at most" />
+        {store?.grubhub ? (
+          <Fact icon={<ShoppingBag className="size-5" />} value="$0" label="Prepaid on Grubhub" />
+        ) : (
+          <Fact icon={<ShoppingBag className="size-5" />} value={money(req.max_price_cents)} label="You front, at most" />
+        )}
         <Fact icon={<Route className="size-5" />} value={req.distance_miles != null ? `~${req.distance_miles} mi` : "—"} label="Store → drop-off" />
       </Card>
 
       <Notice tone="lime">
         <span className="flex gap-2.5">
           <HandCoins className="mt-0.5 size-4 shrink-0" />
+          {store?.grubhub ? (
+            <span>
+              The requester already ordered and paid on Grubhub. Once you claim it, you get their Grubhub code: pick the order up at{" "}
+              {store.name} ({store.where}), snap a photo of it, and deliver it. At handoff they pay you your {money(req.runner_fee_cents)} fee with{" "}
+              {theirs || "Venmo or Zelle"} and give you their 4-digit code.
+            </span>
+          ) : (
           <span>
             You buy it at {store ? `${store.name} ${store.where}` : "the store"} with your own money (up to {money(req.max_price_cents)}) and
             send a photo of the receipt with its total. Your exact fee is set from the real price (up to {money(req.runner_fee_cents)}). The requester
             confirms the receipt, then at handoff pays you both with {theirs || "Venmo or Zelle"} and gives you their 4-digit code.
           </span>
+          )}
         </span>
       </Notice>
 

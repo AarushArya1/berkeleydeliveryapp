@@ -10,6 +10,7 @@ import { displayName, money, shortDate } from "@/lib/format";
 import { runMaintenance } from "@/lib/orders";
 import { admin } from "@/lib/supabase/admin";
 import { signedPhotoUrl } from "@/lib/storage";
+import { itemsInline } from "@/lib/items";
 import type { DartRequest, Dispute, Profile } from "@/lib/types";
 import { DisputeResolver, MaintenanceButton, UserControls } from "./controls";
 
@@ -171,7 +172,7 @@ async function Dashboard() {
                       Order
                     </Link>
                   </div>
-                  <p className="text-sm">{r.items}</p>
+                  <p className="whitespace-pre-line text-sm">{r.items}</p>
                   {d.details ? <p className="rounded-xl bg-lime-25 p-3 text-sm text-muted">&ldquo;{d.details}&rdquo;</p> : null}
                   <p className="text-xs text-muted">
                     {d.kind === "unpaid" ? "Runner says they weren't paid · " : ""}
@@ -259,13 +260,13 @@ function OrderTable({ rows, names, empty }: { rows: DartRequest[]; names: Map<st
           {r.deliver_by && ["claimed", "purchased", "delivering"].includes(r.status) && new Date(r.deliver_by) <= new Date() ? (
             <span className="rounded-full bg-danger-soft px-2.5 py-1 text-xs font-bold text-danger">Past 45 min</span>
           ) : null}
-          <span className="min-w-0 flex-1 truncate font-semibold">{r.items}</span>
+          <span className="min-w-0 flex-1 truncate font-semibold">{itemsInline(r.items)}</span>
           <span className="text-muted">{storeLabel(r.store)} → {r.dropoff_zone}</span>
           <span className="text-muted">
             {names.get(r.requester_id)}
             {r.runner_id ? ` → ${names.get(r.runner_id)}` : ""}
           </span>
-          <span className="tabular-nums text-muted">≤{money(r.max_price_cents)}</span>
+          <span className="tabular-nums text-muted">{r.max_price_cents ? `≤${money(r.max_price_cents)}` : "Grubhub"}</span>
           <span className="text-xs text-muted">{r.status === "open" ? `closes ${shortDate(r.expires_at)}` : shortDate(r.created_at)}</span>
         </Link>
       ))}

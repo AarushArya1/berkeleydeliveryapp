@@ -2,6 +2,9 @@ import "server-only";
 import { admin } from "./supabase/admin";
 import { quote, runnerFeeCents } from "./fees";
 import {
+  GRUBHUB_CODE,
+  isGrubhub,
+  normalizeGrubhubCode,
   AUTO_COMPLETE_HOURS,
   DELIVERY_WARNING_MINUTES,
   DELIVERY_WINDOW_MINUTES,
@@ -20,6 +23,7 @@ import {
 } from "./config";
 import { clockTime, displayName, money } from "./format";
 import { inBackground } from "./background";
+import { itemsInline } from "./items";
 import { orderUrl, sendPush, sendSms } from "./notify";
 import { uploadPhoto, validatePhoto } from "./storage";
 import { isOnboarded, isRunnerReady } from "./auth";
@@ -59,7 +63,7 @@ async function transition(id: string, from: RequestStatus | RequestStatus[], pat
 }
 
 function shortItems(items: string) {
-  const one = items.replace(/\s+/g, " ").trim();
+  const one = itemsInline(items);
   return one.length > 40 ? `${one.slice(0, 38)}…` : one;
 }
 
@@ -92,7 +96,10 @@ export type NewRequestInput = {
   store: string;
   zone: string;
   spot: string;
+  /** Ignored for Grubhub pickups, which are prepaid (max 0). */
   maxPriceCents: number;
+  /** Grubhub pickups only: the order code the runner shows at the counter. */
+  grubhubCode?: string;
   durationHours: number;
   restrictedAck: boolean;
   payAck: boolean;
@@ -114,10 +121,16 @@ export async function createRequest(userId: string, input: NewRequestInput): Pro
   if (!input.restrictedAck) return fail("Confirm there are no restricted items");
   if (!input.payAck) return fail("Agree to pay your runner at handoff");
   if (!getStore(input.store)) return fail("Pick a store");
+  const grubhub = isGrubhub(input.store);
+  const grubhubCode = normalizeGrubhubCode(input.grubhubCode ?? "");
+  if (grubhub && (grubhubCode.length < GRUBHUB_CODE.minLength || grubhubCode.length > GRUBHUB_CODE.maxLength)) {
+    return fail("Add your Grubhub order code so your runner can pick it up");
+  }
   if (!LAUNCH_ZONES.includes(input.zone)) return fail("Pick a drop-off area");
   if (spot.length < 2 || spot.length > 120) return fail("Add a drop-off spot (building and where to meet)");
-  const max = input.maxPriceCents;
-  if (!Number.isInteger(max) || max < LIMITS.minOrderCents) return fail(`Orders must be at least ${money(LIMITS.minOrderCents)} in items`);
+  // Grubhub orders are already paid for: the runner fronts nothing.
+  const max = grubhub ? 0 : input.maxPriceCents;
+  if (!grubhub && (!Number.isInteger(max) || max < LIMITS.minOrderCents)) return fail(`Orders must be at least ${money(LIMITS.minOrderCents)} in items`);
   if (max > LIMITS.launchMaxCents) return fail(`Max price is capped at ${money(LIMITS.launchMaxCents)} during launch`);
   if (!DURATIONS.some((d) => d.hours === input.durationHours)) return fail("Pick how long the request stays open");
 
@@ -140,7 +153,14 @@ export async function createRequest(userId: string, input: NewRequestInput): Pro
     .single<DartRequest>();
   if (error || !req) return fail("Couldn't post your request. Try again.");
 
-  await db.from("request_private").insert({ request_id: req.id, dropoff_spot: spot });
+  const { error: privErr } = await db
+    .from("request_private")
+    .insert({ request_id: req.id, dropoff_spot: spot, ...(grubhub ? { grubhub_code: grubhubCode } : {}) });
+  if (privErr) {
+    // Don't leave an order without its spot (or Grubhub code) on the list.
+    await db.from("requests").delete().eq("id", req.id);
+    return fail("Couldn't post your request. Try again.");
+  }
   await db.from("profiles").update({ default_spot: spot }).eq("id", userId);
 
   return { ok: true, data: { id: req.id } };
@@ -199,7 +219,7 @@ export async function claimRequest(runnerId: string, requestId: string, etaMinut
   inBackground(() =>
     sendSms(
       order.requester_id,
-      `Dart: ${who} claimed your request (${shortItems(order.items)}) and expects to arrive around ${clockTime(eta)}. At handoff, pay them the receipt total + ${money(order.runner_fee_cents)} by Venmo or Zelle, then give them your 4-digit code (in the app).`,
+      `Dart: ${who} claimed your request (${shortItems(order.items)}) and expects to arrive around ${clockTime(eta)}. At handoff, pay them ${isGrubhub(order.store) ? `the ${money(order.runner_fee_cents)} runner fee` : `the receipt total + ${money(order.runner_fee_cents)}`} by Venmo or Zelle, then give them your 4-digit code (in the app).`,
       order.id,
     ),
   );
@@ -266,9 +286,12 @@ export async function markPurchased(
 ): Promise<ActionResult> {
   const req = await getRequest(requestId);
   if (!req || req.runner_id !== runnerId || req.status !== "claimed") return fail("This order isn't waiting to be bought");
-  if (!validatePhoto(receiptPhoto)) return fail("Add a photo of the receipt (under 8 MB)");
+  const grubhub = isGrubhub(req.store);
+  if (!validatePhoto(receiptPhoto)) return fail(grubhub ? "Add a photo of the order you picked up (under 8 MB)" : "Add a photo of the receipt (under 8 MB)");
   if (itemsPhoto != null && !validatePhoto(itemsPhoto)) return fail("The items photo didn't work. Retake it or leave it out.");
-  if (!Number.isInteger(receiptCents) || receiptCents <= 0) return fail("Enter the receipt total");
+  // Grubhub: already paid on Grubhub, so there's no receipt total to pay back.
+  if (grubhub) receiptCents = 0;
+  else if (!Number.isInteger(receiptCents) || receiptCents <= 0) return fail("Enter the receipt total");
   if (receiptCents > req.max_price_cents) {
     return fail(`The requester's max is ${money(req.max_price_cents)}, so that's the most they owe for items.`);
   }
@@ -288,15 +311,18 @@ export async function markPurchased(
     charged_cents: owedCents,
     purchased_at: now,
     receipt_photo_path: receiptPath,
-    receipt_confirmed_at: null,
+    // Nothing for the requester to check against a Grubhub pickup: just the fee.
+    receipt_confirmed_at: grubhub ? now : null,
     items_photo_path: itemsPath,
     picked_up_at: now,
   });
   if (!updated) return fail("This order already changed");
 
-  const msg = `Your items were bought. Check the receipt photo in the app: ${money(receiptCents)} + ${money(feeCents)} runner fee = ${money(owedCents)}, paid at handoff.`;
+  const msg = grubhub
+    ? `Your runner picked up your ${getStore(req.store)?.name ?? "Grubhub"} order and is on the way. You owe them the ${money(feeCents)} runner fee at handoff.`
+    : `Your items were bought. Check the receipt photo in the app: ${money(receiptCents)} + ${money(feeCents)} runner fee = ${money(owedCents)}, paid at handoff.`;
   inBackground(() => sendSms(req.requester_id, `Dart: ${msg}`, req.id));
-  notifyPush(req.requester_id, `Check your receipt: ${money(owedCents)} total`, msg, req);
+  notifyPush(req.requester_id, grubhub ? "Your Grubhub order was picked up" : `Check your receipt: ${money(owedCents)} total`, msg, req);
   return { ok: true };
 }
 

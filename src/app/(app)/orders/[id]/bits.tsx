@@ -2,10 +2,10 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft, Lock, MapPin, NotebookPen, Star } from "lucide-react";
+import { ArrowLeft, Lock, MapPin, NotebookPen, Star, Ticket } from "lucide-react";
 import { StoreAvatar } from "@/components/order-bits";
 import { Button, Card } from "@/components/ui";
-import { getStore } from "@/lib/config";
+import { getStore, isGrubhub } from "@/lib/config";
 import type { ActionResult, DartRequest } from "@/lib/types";
 import type { Counterpart } from "./page";
 
@@ -47,18 +47,45 @@ export function OrderHeader({ req }: { req: DartRequest }) {
   );
 }
 
-export function ItemsCard({ req, spot, showSpot }: { req: DartRequest; spot: string | null; showSpot: boolean }) {
+export function ItemsCard({
+  req,
+  spot,
+  showSpot,
+  grubhubCode = null,
+}: {
+  req: DartRequest;
+  spot: string | null;
+  showSpot: boolean;
+  /** Grubhub pickups: the order code, shown with the spot (requester and the runner who claimed it). */
+  grubhubCode?: string | null;
+}) {
+  const grubhub = isGrubhub(req.store);
   return (
     <Card className="divide-y divide-line">
       <div className="p-4">
-        <p className="text-xs font-bold uppercase tracking-wider text-muted">Items</p>
-        <p className="mt-1.5 whitespace-pre-line text-[17px] font-semibold leading-relaxed">{req.items}</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-muted">{grubhub ? "Grubhub order (already paid)" : "Items"}</p>
+        <ItemsList items={req.items} />
         {req.notes ? (
           <p className="mt-3 flex gap-2 rounded-xl bg-lime-25 p-3 text-sm text-muted">
             <NotebookPen className="mt-0.5 size-4 shrink-0" /> {req.notes}
           </p>
         ) : null}
       </div>
+      {grubhub ? (
+        <div className="flex items-start gap-3 p-4">
+          <Ticket className="mt-0.5 size-5 shrink-0 text-action" />
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-muted">Grubhub pickup code</p>
+            {showSpot && grubhubCode ? (
+              <p className="mt-0.5 font-mono text-xl font-extrabold tracking-wide">{grubhubCode}</p>
+            ) : (
+              <p className="flex items-center gap-1 text-sm text-muted">
+                <Lock className="size-3.5" /> Shown after you claim
+              </p>
+            )}
+          </div>
+        </div>
+      ) : null}
       <div className="flex items-start gap-3 p-4">
         <MapPin className="mt-0.5 size-5 shrink-0 text-action" />
         <div>
@@ -145,5 +172,26 @@ export function PhotoCard({ src, caption }: { src: string | null; caption: strin
       <img src={src} alt={caption} className="max-h-80 w-full object-cover" />
       <figcaption className="px-4 py-2.5 text-xs font-semibold text-muted">{caption}</figcaption>
     </figure>
+  );
+}
+
+/** One item per line in the stored text: show those as a list, quantities first. */
+function ItemsList({ items }: { items: string }) {
+  const lines = items.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return <p className="mt-1.5 whitespace-pre-line text-[17px] font-semibold leading-relaxed">{items}</p>;
+  return (
+    <ul className="mt-1.5 space-y-1.5">
+      {lines.map((line, i) => {
+        const m = line.match(/^(\d{1,2}) × (.+)$/);
+        return (
+          <li key={i} className="flex items-baseline gap-2.5 text-[17px] font-semibold leading-snug">
+            <span className="min-w-7 shrink-0 rounded-md bg-lime-50 px-1.5 text-center text-sm font-bold tabular-nums text-lime-900">
+              {m ? m[1] : 1}
+            </span>
+            <span>{m ? m[2] : line}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

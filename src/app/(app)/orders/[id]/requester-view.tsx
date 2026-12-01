@@ -9,9 +9,10 @@ import { RateForm, StarsShown } from "@/components/stars";
 import { Timeline } from "@/components/timeline";
 import { ClockTime, TimeLeft } from "@/components/time-left";
 import { Button, Card, Chip, ErrorText, Notice, Textarea } from "@/components/ui";
-import { PAY_METHOD_LABEL, UNPAID_BAN_HOURS, type PayMethod } from "@/lib/config";
+import { PAY_METHOD_LABEL, UNPAID_BAN_HOURS, isGrubhub, type PayMethod } from "@/lib/config";
 import { firstName, money } from "@/lib/format";
 import { formatZelle, owesRunner, venmoPayUrl } from "@/lib/pay";
+import { itemsInline } from "@/lib/items";
 import type { DartRequest, Dispute } from "@/lib/types";
 import { BackLink, ConfirmButton, ItemsCard, OrderHeader, PersonRow, PhotoCard, useAction } from "./bits";
 import type { Counterpart } from "./page";
@@ -19,6 +20,7 @@ import type { Counterpart } from "./page";
 type Props = {
   req: DartRequest;
   spot: string | null;
+  grubhubCode: string | null;
   counterpart: Counterpart;
   itemsPhoto: string | null;
   dropoffPhoto: string | null;
@@ -92,11 +94,19 @@ export function RequesterView(p: Props) {
       ) : null}
 
       <PhotoCard src={p.dropoffPhoto} caption="Left at your drop-off spot" />
-      {req.receipt_confirmed_at || !owes ? <PhotoCard src={p.receiptPhoto} caption={`Receipt · ${money(req.purchase_cents)}`} /> : null}
+      {req.receipt_confirmed_at || !owes ? (
+        <PhotoCard src={p.receiptPhoto} caption={isGrubhub(req.store) ? "Your order, picked up" : `Receipt · ${money(req.purchase_cents)}`} />
+      ) : null}
       <PhotoCard src={p.itemsPhoto} caption="Your items" />
-      <ItemsCard req={req} spot={p.spot} showSpot />
+      <ItemsCard req={req} spot={p.spot} showSpot grubhubCode={p.grubhubCode} />
 
-      {req.charged_cents == null && ["open", "claimed"].includes(req.status) ? (
+      {req.charged_cents == null && ["open", "claimed"].includes(req.status) && isGrubhub(req.store) ? (
+        <Card className="space-y-3 p-4">
+          <p className="font-bold">What you&apos;ll pay at handoff</p>
+          <PriceBreakdown itemsCents={0} runnerFeeCents={req.runner_fee_cents} miles={req.distance_miles} itemsLabel="Food, paid on Grubhub" totalLabel="Runner fee" />
+          <p className="text-xs text-muted">Your food is already paid for. You only pay your runner their fee, by Venmo or Zelle at handoff.</p>
+        </Card>
+      ) : req.charged_cents == null && ["open", "claimed"].includes(req.status) ? (
         <Card className="space-y-3 p-4">
           <p className="font-bold">What you&apos;ll pay at handoff</p>
           <PriceBreakdown
@@ -170,7 +180,7 @@ function PayCard({ req, runner, receiptPhoto }: { req: DartRequest; runner: NonN
   const who = firstName(runner.name);
   const { pending, error, run } = useAction();
   const [copied, setCopied] = useState(false);
-  const note = `Dart: ${req.items.replace(/\s+/g, " ").slice(0, 40)}`;
+  const note = `Dart: ${itemsInline(req.items).slice(0, 40)}`;
   const reported = Boolean(req.paid_reported_at);
   const methods: PayMethod[] = [...(runner.venmo ? (["venmo"] as const) : []), ...(runner.zelle ? (["zelle"] as const) : [])];
 
@@ -187,7 +197,12 @@ function PayCard({ req, runner, receiptPhoto }: { req: DartRequest; runner: NonN
           <p className="text-3xl font-extrabold tabular-nums">{money(req.charged_cents)}</p>
         </div>
       </div>
-      <PriceBreakdown itemsCents={req.purchase_cents!} runnerFeeCents={req.runner_fee_cents} totalLabel="Total" />
+      <PriceBreakdown
+        itemsCents={req.purchase_cents!}
+        runnerFeeCents={req.runner_fee_cents}
+        totalLabel="Total"
+        itemsLabel={isGrubhub(req.store) ? "Food, paid on Grubhub" : undefined}
+      />
       {!req.receipt_confirmed_at ? (
         <ReceiptCheck req={req} who={who} receiptPhoto={receiptPhoto} />
       ) : reported ? (
@@ -281,7 +296,7 @@ function StatusHero({ req, runner, dispute, myRating }: Props & { runner: string
     case "delivering":
       return hero(
         <PackageCheck className="size-5" />,
-        <>Bought for {money(req.purchase_cents)} · on the way</>,
+        isGrubhub(req.store) ? <>Picked up · on the way</> : <>Bought for {money(req.purchase_cents)} · on the way</>,
         req.receipt_confirmed_at
           ? "Head to your drop-off spot. Pay your runner when they hand you your items, then give your code."
           : "Check the receipt below and confirm the total. Then pay your runner at handoff.",

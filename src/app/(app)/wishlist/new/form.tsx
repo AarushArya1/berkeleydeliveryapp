@@ -2,13 +2,27 @@
 
 import { useMemo, useState, useTransition } from "react";
 import clsx from "clsx";
-import { ChevronDown, HandCoins, Lock, Minus, Plus } from "lucide-react";
+import { ChevronDown, HandCoins, Lock, Minus, Plus, Ticket } from "lucide-react";
 import { postRequest } from "@/app/actions";
 import { PriceBreakdown } from "@/components/order-bits";
 import { Button, Card, Checkbox, Chip, ErrorText, Input, Label, Notice, Select, Textarea } from "@/components/ui";
-import { DROPOFF_GROUPS, DURATIONS, LIMITS, PAY_METHOD_LABEL, STORES, findRestricted, type PayMethod } from "@/lib/config";
+import {
+  DROPOFF_GROUPS,
+  DURATIONS,
+  GRUBHUB_CODE,
+  GRUBHUB_STORES,
+  LIMITS,
+  PAY_METHOD_LABEL,
+  SHOP_STORES,
+  findRestricted,
+  isGrubhub,
+  normalizeGrubhubCode,
+  type PayMethod,
+} from "@/lib/config";
 import { quote } from "@/lib/fees";
 import { money } from "@/lib/format";
+import { serializeItems, splitItems, type ItemLine } from "@/lib/items";
+import { ItemList } from "./item-list";
 
 const MIN = LIMITS.minOrderCents / 100;
 const MAX = LIMITS.launchMaxCents / 100;
@@ -17,16 +31,22 @@ export function NewRequestForm({
   defaultZone,
   defaultSpot,
   payMethods,
+  recentItems,
 }: {
   defaultZone: string;
   defaultSpot: string;
   /** How this requester can pay (from their profile). */
   payMethods: PayMethod[];
+  /** Item names from this requester's past requests, newest first, for autofill. */
+  recentItems: string[];
 }) {
-  const [items, setItems] = useState("");
+  const [lines, setLines] = useState<ItemLine[]>([]);
+  // Text still in the "add an item" box counts too, so nothing typed is lost on submit.
+  const [draft, setDraft] = useState("");
   const [notes, setNotes] = useState("");
   const [showNotes, setShowNotes] = useState(false);
   const [store, setStore] = useState<string>("");
+  const [grubhubCode, setGrubhubCode] = useState("");
   const [maxDollars, setMaxDollars] = useState(20);
   const [zone, setZone] = useState(defaultZone);
   const [spot, setSpot] = useState(defaultSpot);
@@ -37,9 +57,15 @@ export function NewRequestForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
+  const items = serializeItems([...lines, ...splitItems(draft)]);
+  const tooLong = items.length > 500;
   const restricted = useMemo(() => findRestricted(`${items}\n${notes}`), [items, notes]);
-  const fee = store && zone ? quote(maxDollars * 100, store, zone) : null;
-  const ready = items.trim().length >= 3 && store && zone && spot.trim().length >= 2 && ack && payAck && !restricted;
+  // Campus dining: ordered and paid on Grubhub first, so the runner fronts nothing and only needs the code.
+  const grubhub = Boolean(store) && isGrubhub(store);
+  const codeOk = normalizeGrubhubCode(grubhubCode).length >= GRUBHUB_CODE.minLength;
+  const itemsCents = grubhub ? 0 : maxDollars * 100;
+  const fee = store && zone ? quote(itemsCents, store, zone) : null;
+  const ready = items.trim().length >= 3 && !tooLong && store && (!grubhub || codeOk) && zone && spot.trim().length >= 2 && ack && payAck && !restricted;
   const methods = payMethods.map((m) => PAY_METHOD_LABEL[m]).join(" or ");
 
   function submit(e: React.FormEvent) {
@@ -52,7 +78,8 @@ export function NewRequestForm({
         store,
         zone,
         spot,
-        maxPriceCents: maxDollars * 100,
+        maxPriceCents: itemsCents,
+        grubhubCode: grubhub ? grubhubCode : undefined,
         durationHours: hours,
         restrictedAck: ack,
         payAck,
@@ -68,15 +95,19 @@ export function NewRequestForm({
 
       <div className="mt-6 space-y-7">
         <section>
-          <Label htmlFor="items">What do you need?</Label>
-          <Textarea
-            id="items"
-            value={items}
-            onChange={(e) => setItems(e.target.value)}
-            placeholder={"e.g. Oat milk (half gallon), 2 bananas, Advil 50ct"}
-            maxLength={500}
-            autoFocus
+          <Label htmlFor="items" hint={lines.length > 1 ? `${lines.length} items` : undefined}>
+            {grubhub ? "What did you order?" : "What do you need?"}
+          </Label>
+          <ItemList
+            lines={lines}
+            onChange={setLines}
+            draft={draft}
+            onDraftChange={setDraft}
+            store={store || undefined}
+            recent={recentItems}
+            placeholder={grubhub ? "e.g. Chicken tikka bowl, mango lassi" : undefined}
           />
+          {tooLong ? <p className="mt-2 text-sm font-medium text-danger">That list is too long. Shorten some item names or split it into two requests.</p> : null}
           {restricted ? (
             <p className="mt-2 text-sm font-medium text-danger">
               &ldquo;{restricted}&rdquo; can&apos;t be requested. No alcohol, tobacco, vapes, prescription drugs or age-restricted items.
@@ -100,7 +131,7 @@ export function NewRequestForm({
         <section>
           <Label>Store</Label>
           <div className="grid grid-cols-2 gap-2.5">
-            {STORES.map((s) => (
+            {SHOP_STORES.map((s) => (
               <button
                 type="button"
                 key={s.id}
@@ -116,8 +147,51 @@ export function NewRequestForm({
               </button>
             ))}
           </div>
+          <label htmlFor="dining" className="mb-2 mt-4 block text-xs font-bold text-muted">
+            Or campus dining, ordered on Grubhub
+          </label>
+          <Select
+            id="dining"
+            value={grubhub ? store : ""}
+            onChange={(e) => setStore(e.target.value)}
+            className={clsx(grubhub && "border-action bg-action-soft ring-2 ring-action/20")}
+          >
+            <option value="">Pick a campus dining spot…</option>
+            {GRUBHUB_STORES.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} · {s.where}
+              </option>
+            ))}
+          </Select>
         </section>
 
+        {grubhub ? (
+          <section>
+            <Label htmlFor="grubhub-code">Grubhub order code</Label>
+            <Notice tone="lime" className="mb-3">
+              <span className="flex gap-2.5">
+                <Ticket className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  Order and pay in the <b>Grubhub</b> app first (choose pickup). Then enter the order code or number it gives you. Only the runner
+                  who claims your order sees it, and they show it at the counter.
+                </span>
+              </span>
+            </Notice>
+            <Input
+              id="grubhub-code"
+              value={grubhubCode}
+              onChange={(e) => setGrubhubCode(e.target.value)}
+              placeholder="e.g. 4821 or Order #A1B2"
+              maxLength={GRUBHUB_CODE.maxLength}
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+            />
+            {grubhubCode && !codeOk ? <p className="mt-2 text-sm font-medium text-danger">That code looks too short.</p> : null}
+          </section>
+        ) : null}
+
+        {grubhub ? null : (
         <section>
           <Label hint={`${money(LIMITS.minOrderCents)}–${money(LIMITS.launchMaxCents)}`}>Max item price</Label>
           <Card className="p-4">
@@ -156,6 +230,7 @@ export function NewRequestForm({
             </p>
           </Card>
         </section>
+        )}
 
         <section>
           <Label htmlFor="zone">Drop-off</Label>
@@ -196,9 +271,18 @@ export function NewRequestForm({
           <div className="flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3">
             <HandCoins className="mt-0.5 size-5 shrink-0 text-action" />
             <p className="text-sm leading-relaxed">
-              <b>Pay at handoff with {methods}.</b> Your runner buys it with their own money. When you get your items, you pay them the
-              receipt total plus the runner fee{fee ? ` (about ${money(fee.runnerFeeCents)})` : ""}. Once they upload the receipt, you&apos;re told the
-              exact amount.
+              <b>Pay at handoff with {methods}.</b>{" "}
+              {grubhub ? (
+                <>
+                  Your food is already paid for on Grubhub. When your runner hands it over, you pay them just the runner fee
+                  {fee ? ` (${money(fee.runnerFeeCents)})` : ""}.
+                </>
+              ) : (
+                <>
+                  Your runner buys it with their own money. When you get your items, you pay them the receipt total plus the runner fee
+                  {fee ? ` (about ${money(fee.runnerFeeCents)})` : ""}. Once they upload the receipt, you&apos;re told the exact amount.
+                </>
+              )}
             </p>
           </div>
           <Checkbox
@@ -225,7 +309,11 @@ export function NewRequestForm({
         <Card className="mx-auto max-w-md p-3 shadow-[0_-4px_30px_rgb(22_32_13/0.08)]">
           {showBreakdown && fee ? (
             <div className="animate-rise px-1 pb-3 pt-1">
-              <PriceBreakdown itemsCents={maxDollars * 100} runnerFeeCents={fee.runnerFeeCents} miles={fee.miles} estimate itemsLabel="Items (at most)" totalLabel="At most, at handoff" />
+              {grubhub ? (
+                <PriceBreakdown itemsCents={0} runnerFeeCents={fee.runnerFeeCents} miles={fee.miles} itemsLabel="Food, paid on Grubhub" totalLabel="At handoff" />
+              ) : (
+                <PriceBreakdown itemsCents={maxDollars * 100} runnerFeeCents={fee.runnerFeeCents} miles={fee.miles} estimate itemsLabel="Items (at most)" totalLabel="At most, at handoff" />
+              )}
             </div>
           ) : null}
           <div className="flex items-center gap-3">
@@ -233,13 +321,13 @@ export function NewRequestForm({
               <p className="flex items-center gap-1 text-xs font-semibold text-muted">
                 {fee ? (
                   <>
-                    Runner fee ~{money(fee.runnerFeeCents)} <ChevronDown className={clsx("size-3.5 transition-transform", showBreakdown && "rotate-180")} />
+                    Runner fee {grubhub ? "" : "~"}{money(fee.runnerFeeCents)} <ChevronDown className={clsx("size-3.5 transition-transform", showBreakdown && "rotate-180")} />
                   </>
                 ) : (
                   "Pick a store to see the fee"
                 )}
               </p>
-              <p className="text-xl font-extrabold tabular-nums">{fee ? `≤ ${money(maxDollars * 100 + fee.runnerFeeCents)}` : "—"}</p>
+              <p className="text-xl font-extrabold tabular-nums">{fee ? `${grubhub ? "" : "≤ "}${money(itemsCents + fee.runnerFeeCents)}` : "—"}</p>
             </button>
             <Button type="submit" size="lg" loading={pending} disabled={!ready} className="px-7">
               Post request
@@ -249,8 +337,11 @@ export function NewRequestForm({
       </div>
 
       <Notice className="mt-6">
-        The runner fee is set by Dart from how far your runner carries it ({fee ? `about ${fee.miles} mi` : "store to your dorm"}) and the
-        item price. The amount shown is an estimate from your max; the final fee uses the real receipt total. Dart takes no cut. Cancel free until your items are bought; after that you owe the full amount.
+        {grubhub
+          ? `The runner fee is set by Dart from how far your runner carries your order (${fee ? `about ${fee.miles} mi` : "to your dorm"}). Dart takes no cut. Cancel free until your runner picks it up; after that you owe the fee. Grubhub refunds and order problems go through Grubhub.`
+          : null}
+        {grubhub ? null : <>The runner fee is set by Dart from how far your runner carries it ({fee ? `about ${fee.miles} mi` : "store to your dorm"}) and the
+        item price. The amount shown is an estimate from your max; the final fee uses the real receipt total. Dart takes no cut. Cancel free until your items are bought; after that you owe the full amount.</>}
       </Notice>
     </form>
   );

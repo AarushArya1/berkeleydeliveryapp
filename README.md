@@ -33,6 +33,7 @@ Dart is an early MVP, built to test demand. It's a mobile web app that can be in
 | --- | --- | --- |
 | **Sign up** | @berkeley.edu email code → name, dorm, phone, **Venmo and/or Zelle** + SMS consent → add to home screen + notifications → ground rules + Terms | Same account. Before the first claim: how running works and the consequences, agree; confirm Venmo/Zelle; set the **most they'll front per order** |
 | **Post** | Items, store, max price ($10–$30), drop-off area + spot, open from 1 hr to 6 days. Sees the estimated runner fee and the most they could pay; agrees to pay at handoff | — |
+| **Grubhub pickup** | Orders and pays on Grubhub at Golden Bear Cafe, Ladle & Leaf or Monsoon Kitchens, then posts it with the **Grubhub order code** (required). Owes only the runner fee | Sees the code after claiming, picks it up at the counter, uploads a photo of the order instead of a receipt. Fronts nothing |
 | **Find** | — | Feed filtered by the stores they're at or going to and by drop-off area (multi-select, defaults to their dorm). **Only orders at or under their max are shown.** The requester's name and exact spot stay hidden until claim |
 | **Claim** | Text + push: who claimed it and their ETA. A 4-digit handoff code appears in the app | Picks an ETA (≤ 45 min). Must accept a payment app the requester uses. **The 45-minute window starts** |
 | **Buy** | Text + push with the **exact** amount owed and the receipt photo. **Checks the photo against the total:** *Matches* → pay; *Doesn't match* → report (goes to the team) | Pays with their own money, then **uploads the receipt photo and its total**. The final fee is computed from that real price. Items photo optional |
@@ -82,6 +83,7 @@ In the Supabase dashboard → **SQL Editor**, run each file in `supabase/migrati
 | `0004_venmo_zelle.sql` | Switches payment to Venmo/Zelle at handoff |
 | `0005_handoff_code.sql` | Brings back the 4-digit handoff code |
 | `0006_receipt_first.sql` | Receipt photo + total first; final fee computed from the receipt |
+| `0007_grubhub_pickup.sql` | Grubhub pickups from campus dining: private pickup code, $0 max price for prepaid orders |
 
 (Or link the project and run `supabase db push` with the Supabase CLI.)
 
@@ -215,6 +217,7 @@ src/lib/
   config.ts                     stores, drop-off spots, fee formula, limits, penalties, restricted items
   orders.ts                     the order state machine (every write) + runMaintenance
   fees.ts                       runner fee + store → drop-off distance
+  items.ts                      shopping-list rows: autofill suggestions, list parsing, stored "2 × Soda can" format
   pay.ts                        Venmo/Zelle links and helpers
   notify.ts                     SMS (Twilio) + web push, logged to `notifications`
   auth.ts                       getViewer() and session helpers

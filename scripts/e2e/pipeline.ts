@@ -15,6 +15,7 @@ import * as orders from "@/lib/orders";
 import { MAX_CODE_ATTEMPTS } from "@/lib/config";
 import { signedPhotoUrl } from "@/lib/storage";
 import { money } from "@/lib/format";
+import { serializeItems } from "@/lib/items";
 import { supabasePublicKey, supabaseUrl } from "@/lib/supabase/env";
 import type { DartRequest } from "@/lib/types";
 // @ts-expect-error resolved by the esbuild alias in run.mjs
@@ -22,7 +23,8 @@ import { flushAfter } from "next/server";
 
 const BASE_URL = process.env.E2E_BASE_URL?.replace(/\/$/, "");
 const RUN_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const ITEMS = `E2E test order ${RUN_ID}: paper towels`;
+// Built the way the request form builds it: one item per line, quantities first.
+const ITEMS = serializeItems([{ name: `E2E test order ${RUN_ID}: paper towels`, qty: 1 }, { name: "Bread", qty: 1 }, { name: "Soda can", qty: 2 }]);
 
 const db = createClient(supabaseUrl(), process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "", {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -145,6 +147,7 @@ async function main() {
   created.requests.push(id);
   let req = await getReq(id);
   check("status is open with a runner fee quoted", req.status === "open" && req.runner_fee_cents > 0, req.status);
+  check("multi-item list is stored one item per line", req.items === ITEMS && req.items.split("\n").length === 3, req.items);
 
   const { data: mine } = await requester.client.from("requests").select("id").eq("requester_id", requester.id);
   check("requester sees it on their wishlist (RLS)", mine?.some((r) => r.id === id));
@@ -161,6 +164,8 @@ async function main() {
     check("/wishlist page shows the request", w.status === 200 && w.html.includes(RUN_ID), w.status);
     const r = await page(runner, "/run");
     check("/run page shows it to the runner", r.status === 200 && r.html.includes(RUN_ID), r.status);
+    const n = await page(requester, "/wishlist/new");
+    check("/wishlist/new loads the item list with autofill", n.status === 200 && n.html.includes('role="combobox"'), n.status);
   }
 
   // 2. Runner accepts --------------------------------------------------------
@@ -189,6 +194,7 @@ async function main() {
   if (BASE_URL) {
     const o = await page(requester, `/orders/${id}`);
     check("requester's order page shows the handoff code", o.status === 200 && o.html.includes(code), o.status);
+    check("order page lists each item with its quantity", o.html.includes("Soda can") && o.html.includes("Bread"));
     const ro = await page(runner, `/orders/${id}`);
     check("runner's order page loads", ro.status === 200 && ro.html.includes(RUN_ID), ro.status);
   }
@@ -270,6 +276,47 @@ async function main() {
   must(await orders.confirmPaid(runner.id, id2), "runner confirmed \"I got paid\" instead");
   await flushAfter();
   check("second order completed via confirmation", (await getReq(id2)).status === "completed");
+
+  // Grubhub pickup from campus dining -------------------------------------------
+  section("7. Grubhub pickup (campus dining, prepaid)");
+  const { error: schemaErr } = await db.from("request_private").select("grubhub_code").limit(1);
+  if (schemaErr) {
+    check("migration 0007_grubhub_pickup.sql is applied (run it in the Supabase SQL Editor)", false, schemaErr.message);
+    return;
+  }
+  const gh = { ...input, store: "monsoon-kitchens", items: `E2E Grubhub ${RUN_ID}\n2 × Chicken tikka bowl`, maxPriceCents: 2000 };
+  check("a Grubhub order without its code is rejected", !(await orders.createRequest(requester.id, gh)).ok);
+  const ghPosted = must(await orders.createRequest(requester.id, { ...gh, grubhubCode: " A1B2 " }), "Grubhub order posted with its code");
+  const id3 = (ghPosted as { data: { id: string } }).data.id;
+  created.requests.push(id3);
+  const ghReq = await getReq(id3);
+  check("it's prepaid: runner fronts $0, fee is distance only", ghReq.max_price_cents === 0 && ghReq.runner_fee_cents > 0, ghReq.max_price_cents);
+  const { data: codeBefore } = await runner.client.from("request_private").select("grubhub_code").eq("request_id", id3);
+  check("runner can't see the Grubhub code before claiming (RLS)", (codeBefore ?? []).length === 0, codeBefore);
+  if (BASE_URL) {
+    const pv = await page(runner, `/orders/${id3}`);
+    check("runner's preview shows it's prepaid, without the code", pv.status === 200 && pv.html.includes("Prepaid on Grubhub") && !pv.html.includes("A1B2"), pv.status);
+  }
+  must(await orders.claimRequest(runner.id, id3, 15), "runner claimed the Grubhub order");
+  const { data: codeAfter } = await runner.client.from("request_private").select("grubhub_code").eq("request_id", id3).single();
+  check("runner can read the Grubhub code after claiming (RLS)", codeAfter?.grubhub_code === "A1B2", codeAfter);
+  if (BASE_URL) {
+    const rv = await page(runner, `/orders/${id3}`);
+    check("runner's order page shows the code to pick it up", rv.status === 200 && rv.html.includes("A1B2") && rv.html.includes("Pick up the Grubhub order"), rv.status);
+  }
+  check("picking up needs a photo", !(await orders.markPurchased(runner.id, id3, null, null, 0)).ok);
+  must(await orders.markPurchased(runner.id, id3, photo("receipt"), null, 0), "runner picked it up (photo, no total)");
+  const picked = await getReq(id3);
+  check("requester owes only the runner fee", picked.purchase_cents === 0 && picked.charged_cents === picked.runner_fee_cents, picked);
+  check("nothing to check against a receipt: confirmed automatically", !!picked.receipt_confirmed_at);
+  if (BASE_URL) {
+    const qv = await page(requester, `/orders/${id3}`);
+    check("requester's page shows it picked up and the fee to pay", qv.status === 200 && qv.html.includes("Picked up") && qv.html.includes(money(picked.runner_fee_cents)), qv.status);
+  }
+  const { data: c3 } = await db.from("request_codes").select("code").eq("request_id", id3).single();
+  must(await orders.completeWithCode(runner.id, id3, c3!.code), "runner entered the handoff code");
+  await flushAfter();
+  check("Grubhub order completed", (await getReq(id3)).status === "completed");
 }
 
 async function cleanup() {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, Download, KeyRound, PartyPopper, Receipt } from "lucide-react";
+import { Camera, CheckCircle2, Download, KeyRound, PartyPopper, Receipt, Ticket } from "lucide-react";
 import { confirmPaid, enterCode, markPurchased, releaseClaim, reportUnpaid, submitDropoff } from "@/app/actions";
 import { DeliveryCountdown } from "@/components/delivery-countdown";
 import { StatusPill } from "@/components/order-bits";
@@ -10,7 +10,7 @@ import { RateForm, StarsShown } from "@/components/stars";
 import { Timeline } from "@/components/timeline";
 import { ClockTime } from "@/components/time-left";
 import { Button, Card, ErrorText, Input, Label, Notice, Textarea } from "@/components/ui";
-import { MAX_CODE_ATTEMPTS, PAY_METHOD_LABEL, UNPAID_BAN_HOURS, getStore } from "@/lib/config";
+import { MAX_CODE_ATTEMPTS, PAY_METHOD_LABEL, UNPAID_BAN_HOURS, getStore, isGrubhub } from "@/lib/config";
 import { dollarsToCents, firstName, money } from "@/lib/format";
 import { runnerFeeCents } from "@/lib/fees";
 import { formatZelle, owesRunner } from "@/lib/pay";
@@ -21,6 +21,7 @@ import type { Counterpart } from "./page";
 type Props = {
   req: DartRequest;
   spot: string | null;
+  grubhubCode: string | null;
   counterpart: Counterpart;
   itemsPhoto: string | null;
   dropoffPhoto: string | null;
@@ -48,7 +49,7 @@ export function RunnerView(p: Props) {
         <Timeline status={req.status} before={req.status_before_dispute} />
       </Card>
 
-      {req.status === "claimed" ? <BuyStep {...p} /> : null}
+      {req.status === "claimed" ? isGrubhub(req.store) ? <PickupStep {...p} /> : <BuyStep {...p} /> : null}
       {req.status === "delivering" ? <HandoffStep {...p} /> : null}
       {req.status === "dropped_off" ? (
         <Card className="space-y-4 p-4">
@@ -129,10 +130,10 @@ export function RunnerView(p: Props) {
           ) : null}
         />
       </Card>
-      <ItemsCard req={req} spot={p.spot} showSpot />
+      <ItemsCard req={req} spot={p.spot} showSpot grubhubCode={p.grubhubCode} />
       {p.receiptPhoto ? (
         <div className="space-y-2">
-          <PhotoCard src={p.receiptPhoto} caption={`Your receipt · ${money(req.purchase_cents)}`} />
+          <PhotoCard src={p.receiptPhoto} caption={isGrubhub(req.store) ? "The order you picked up" : `Your receipt · ${money(req.purchase_cents)}`} />
           <a href={p.receiptPhoto} target="_blank" rel="noreferrer" download className="flex items-center justify-center gap-2 py-1 text-sm font-semibold text-action">
             <Download className="size-4" /> Save receipt photo
           </a>
@@ -213,6 +214,55 @@ function BuyStep({ req }: Props) {
 }
 
 // ---------------------------------------------------------------------------
+// Step 1 (Grubhub): pick up the prepaid order with the requester's code
+// ---------------------------------------------------------------------------
+
+function PickupStep({ req, grubhubCode }: Props) {
+  const store = getStore(req.store);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const { pending, error, run } = useAction();
+
+  return (
+    <Card className="space-y-4 p-4">
+      <div>
+        <p className="text-lg font-extrabold">Pick up the Grubhub order</p>
+        <p className="text-sm text-muted">
+          It&apos;s already paid for, so you don&apos;t spend anything. Go to {store ? `${store.name} (${store.where})` : "the counter"} and give them
+          this code:
+        </p>
+      </div>
+      <div className="flex items-center justify-center gap-2.5 rounded-2xl bg-lime-50 p-4">
+        <Ticket className="size-5 text-lime-700" />
+        <p className="font-mono text-3xl font-extrabold tracking-wide">{grubhubCode ?? "—"}</p>
+      </div>
+      <PhotoCapture label="Photo of the order (bag or label)" onChange={setPhoto} />
+      <p className="-mt-2 text-xs text-muted">Shows the requester you picked up the right order.</p>
+      <ErrorText>{error}</ErrorText>
+      <Button
+        full
+        size="lg"
+        disabled={!photo}
+        loading={pending}
+        onClick={() =>
+          run(() => {
+            const fd = new FormData();
+            fd.set("requestId", req.id);
+            fd.set("receipt", photo!);
+            fd.set("total", "0");
+            return markPurchased(fd);
+          })
+        }
+      >
+        <Camera className="size-5" /> I picked it up
+      </Button>
+      <p className="text-center text-sm text-muted">
+        You&apos;ll be paid your <b className="text-ink">{money(req.runner_fee_cents)}</b> fee at handoff.
+      </p>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Step 2: hand it off and get paid (or the no-show fallback)
 // ---------------------------------------------------------------------------
 
@@ -260,12 +310,12 @@ function CollectBox({ req, counterpart }: Pick<Props, "req" | "counterpart">) {
         <p className="text-xs font-bold uppercase tracking-wider text-lime-700">{who} owes you</p>
         <p className="mt-1 text-4xl font-extrabold tabular-nums">{money(req.charged_cents)}</p>
         <p className="mt-1 text-xs text-muted">
-          {money(req.purchase_cents)} receipt + {money(req.runner_fee_cents)} fee{from.length ? ` · from ${from.join(" or ")}` : ""}
+          {isGrubhub(req.store) ? "Runner fee (food prepaid on Grubhub)" : `${money(req.purchase_cents)} receipt + ${money(req.runner_fee_cents)} fee`}{from.length ? ` · from ${from.join(" or ")}` : ""}
         </p>
       </div>
-      <p className={req.receipt_confirmed_at ? "text-center text-sm font-semibold text-lime-700" : "text-center text-sm text-muted"}>
+      {isGrubhub(req.store) ? null : <p className={req.receipt_confirmed_at ? "text-center text-sm font-semibold text-lime-700" : "text-center text-sm text-muted"}>
         {req.receipt_confirmed_at ? `✓ ${who} confirmed the receipt` : `Waiting for ${who} to check the receipt and confirm the total`}
-      </p>
+      </p>}
       {req.paid_reported_at && req.paid_method ? (
         <Notice tone="action">
           {who} says they paid you on <b>{PAY_METHOD_LABEL[req.paid_method]}</b>. Check your app, then confirm.

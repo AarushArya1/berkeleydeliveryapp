@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { money } from "@/lib/format";
 import { owesRunner } from "@/lib/pay";
+import { itemsInline } from "@/lib/items";
 import type { DartRequest } from "@/lib/types";
 import { StatusPill, StoreAvatar, storeLabel } from "./order-bits";
 import { ClockTime, TimeLeft } from "./time-left";
@@ -10,7 +11,7 @@ import { Card } from "./ui";
 /** One order in a list, from the requester's or runner's point of view. */
 export function RequestRow({ req, as }: { req: DartRequest; as: "requester" | "runner" }) {
   let meta: React.ReactNode;
-  if (req.status === "open") meta = <>Up to {money(req.max_price_cents)} · closes in <TimeLeft iso={req.expires_at} /></>;
+  if (req.status === "open") meta = <>{req.max_price_cents ? `Up to ${money(req.max_price_cents)}` : "Grubhub pickup"} · closes in <TimeLeft iso={req.expires_at} /></>;
   else if (as === "runner" && req.deliver_by && ["claimed", "purchased", "delivering"].includes(req.status))
     meta = <>Deliver by <ClockTime iso={req.deliver_by} /></>;
   else if (req.status === "claimed" && req.eta_at) meta = <>Arriving ~<ClockTime iso={req.eta_at} /></>;
@@ -24,7 +25,7 @@ export function RequestRow({ req, as }: { req: DartRequest; as: "requester" | "r
       <Card className="flex items-center gap-3.5 p-4 transition-colors active:bg-lime-25">
         <StoreAvatar storeId={req.store} />
         <div className="min-w-0 flex-1">
-          <p className="line-clamp-1 font-bold text-ink">{req.items}</p>
+          <p className="line-clamp-1 font-bold text-ink">{itemsInline(req.items)}</p>
           <p className="mt-0.5 truncate text-sm text-muted">{meta}</p>
           <div className="mt-2">
             <StatusPill status={req.status} as={as} />

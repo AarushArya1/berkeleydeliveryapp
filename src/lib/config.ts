@@ -36,17 +36,43 @@ export type PayMethod = "venmo" | "zelle";
 export const PAY_METHOD_LABEL: Record<PayMethod, string> = { venmo: "Venmo", zelle: "Zelle" };
 
 // Launch stores and drop-off areas, with rough coordinates for the fee's distance.
-export const STORES = [
+export type Store = {
+  id: string;
+  name: string;
+  where: string;
+  lat: number;
+  lng: number;
+  /** Campus dining: the requester orders and pays on Grubhub, the runner picks it up with their code. */
+  grubhub?: boolean;
+};
+
+export const STORES: Store[] = [
   { id: "target-shattuck", name: "Target", where: "Shattuck", lat: 37.8699, lng: -122.2681 },
   { id: "trader-joes-shattuck", name: "Trader Joe's", where: "Shattuck", lat: 37.8718, lng: -122.2732 },
   { id: "walgreens-telegraph", name: "Walgreens", where: "Telegraph", lat: 37.8679, lng: -122.2589 },
   { id: "safeway-shattuck", name: "Safeway", where: "Shattuck", lat: 37.8805, lng: -122.2693 },
   { id: "bear-market-cafe3", name: "Bear Market", where: "Cafe 3", lat: 37.8676, lng: -122.2601 },
   { id: "cvs-telegraph", name: "CVS", where: "Telegraph", lat: 37.8685, lng: -122.2590 },
-] as const;
+  // Campus dining, ordered on Grubhub (Ladle & Leaf and Monsoon are in the MLK Student Union, 2495 Bancroft).
+  { id: "golden-bear-cafe", name: "Golden Bear Cafe", where: "Sproul Plaza", lat: 37.8697, lng: -122.2594, grubhub: true },
+  { id: "ladle-and-leaf", name: "Ladle & Leaf", where: "MLK Student Union", lat: 37.869, lng: -122.2597, grubhub: true },
+  { id: "monsoon-kitchens", name: "Monsoon Kitchens", where: "MLK Student Union", lat: 37.869, lng: -122.2597, grubhub: true },
+];
 
-export type Store = (typeof STORES)[number];
-export type StoreId = Store["id"];
+/** Stores the runner shops at with their own money. */
+export const SHOP_STORES = STORES.filter((s) => !s.grubhub);
+/** Campus dining spots: prepaid Grubhub orders the runner picks up. */
+export const GRUBHUB_STORES = STORES.filter((s) => s.grubhub);
+
+export function isGrubhub(storeId: string) {
+  return Boolean(getStore(storeId)?.grubhub);
+}
+
+/** A Grubhub order number or pickup code, as typed. */
+export function normalizeGrubhubCode(code: string) {
+  return code.replace(/\s+/g, " ").trim();
+}
+export const GRUBHUB_CODE = { minLength: 3, maxLength: 40 };
 
 export function getStore(id: string): Store | undefined {
   return STORES.find((s) => s.id === id);

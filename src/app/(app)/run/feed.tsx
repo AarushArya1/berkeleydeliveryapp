@@ -10,6 +10,7 @@ import { TimeLeft } from "@/components/time-left";
 import { Card, Chip, EmptyState } from "@/components/ui";
 import { LAUNCH_ZONES, STORES, getStore } from "@/lib/config";
 import { money } from "@/lib/format";
+import { itemsInline } from "@/lib/items";
 import type { DartRequest } from "@/lib/types";
 
 // Filters are remembered between visits. null = never set, so the defaults apply.
@@ -162,7 +163,7 @@ function FeedCard({ req }: { req: DartRequest }) {
           <StoreAvatar storeId={req.store} />
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
-              <p className="line-clamp-2 font-bold leading-snug text-ink">{req.items}</p>
+              <p className="line-clamp-2 font-bold leading-snug text-ink">{itemsInline(req.items)}</p>
               <span className="shrink-0 rounded-full bg-lime-300 px-2.5 py-1 text-xs font-extrabold text-lime-900">
                 ~{money(req.runner_fee_cents)}
               </span>
@@ -171,7 +172,7 @@ function FeedCard({ req }: { req: DartRequest }) {
               {store?.name} · {store?.where} → <span className="font-semibold text-ink">{req.dropoff_zone}</span>
             </p>
             <p className="mt-1 text-xs text-muted">
-              You front up to {money(req.max_price_cents)}
+              {store?.grubhub ? "Grubhub pickup, prepaid" : <>You front up to {money(req.max_price_cents)}</>}
               {req.distance_miles != null ? ` · ~${req.distance_miles} mi` : ""} · closes in <TimeLeft iso={req.expires_at} />
             </p>
           </div>
