@@ -3,7 +3,7 @@ import Link from "next/link";
 import { BadgeCheck, ChevronRight, FileText, LayoutDashboard, Star } from "lucide-react";
 import { signOut } from "@/app/actions";
 import { PayAccountsEditor } from "@/components/pay-accounts";
-import { PushButton } from "@/components/push-button";
+import { NotificationSettings } from "@/components/notification-settings";
 import { Button, Card, PageSkeleton, SectionTitle } from "@/components/ui";
 import { getMember, isRunnerReady } from "@/lib/auth";
 import { ratingFor } from "@/lib/orders";
@@ -68,7 +68,7 @@ async function Profile() {
 
       <SectionTitle>Notifications</SectionTitle>
       <Card className="p-4">
-        <PushButton variant="secondary" />
+        <NotificationSettings />
       </Card>
 
       <SectionTitle>More</SectionTitle>

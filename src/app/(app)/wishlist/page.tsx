@@ -40,7 +40,7 @@ async function Wishlist() {
   return (
     <div className="px-4 pt-5">
       <RealtimeRefresh channel={`list-${userId}`} filter={`requester_id=eq.${userId}`} />
-      <h1 className="text-2xl font-extrabold tracking-tight">Hey {firstName(profile.full_name)} 👋</h1>
+      <h1 className="text-2xl font-extrabold tracking-tight">Hey {firstName(profile.full_name)}</h1>
       <p className="mt-1 text-muted">What do you need from the store?</p>
 
       {profile.status !== "active" ? (

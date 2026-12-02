@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { DORMS, RUNNER_BUDGET, type PayMethod } from "@/lib/config";
 import { dollarsToCents, normalizePhone } from "@/lib/format";
 import * as orders from "@/lib/orders";
+import { sendPush } from "@/lib/notify";
 import { normalizeVenmo, normalizeZelle } from "@/lib/pay";
 import type { ActionResult } from "@/lib/types";
 
@@ -85,13 +86,25 @@ export async function markHomeScreenDone(): Promise<ActionResult> {
 }
 
 export async function savePushSubscription(sub: { endpoint?: string; keys?: Record<string, string> }): Promise<ActionResult> {
-  const userId = await requireUser();
+  // Also called in the background on every app open, so never redirect a signed-out visitor.
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, error: "Not signed in" };
   if (!sub?.endpoint?.startsWith("https://") || !sub.keys?.p256dh || !sub.keys?.auth) return { ok: false, error: "Invalid subscription" };
 
   await admin()
     .from("push_subscriptions")
     .upsert({ user_id: userId, endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth }, { onConflict: "endpoint" });
   return { ok: true };
+}
+
+/** Profile: send a test notification to every device this account turned notifications on for. */
+export async function sendTestPush(): Promise<ActionResult<{ devices: number; delivered: number }>> {
+  const userId = await requireUser();
+  const r = await sendPush(userId, { title: "Dart test notification", body: "Notifications are working on this device.", url: "/profile" });
+  if (!r.configured) return { ok: false, error: "Push isn't set up on the server (VAPID keys missing)." };
+  if (r.devices === 0) return { ok: false, error: "No device is registered yet. Tap \"Turn on notifications\" first." };
+  if (r.delivered === 0) return { ok: false, error: "Couldn't reach your device. Turn notifications off and on again for Dart, then retry." };
+  return { ok: true, data: { devices: r.devices, delivered: r.delivered } };
 }
 
 export async function acceptRunnerTerms(): Promise<ActionResult> {

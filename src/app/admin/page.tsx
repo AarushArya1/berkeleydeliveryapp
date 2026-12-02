@@ -142,7 +142,7 @@ async function Dashboard() {
 
       <section>
         <h2 className="mb-3 text-lg font-extrabold">Unclaimed now · backup runner</h2>
-        <OrderTable rows={unclaimed} names={names} empty="Nothing waiting. 🎉" />
+        <OrderTable rows={unclaimed} names={names} empty="Nothing waiting." />
       </section>
 
       <section>

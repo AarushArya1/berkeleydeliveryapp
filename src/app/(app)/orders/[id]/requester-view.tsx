@@ -11,8 +11,7 @@ import { ClockTime, TimeLeft } from "@/components/time-left";
 import { Button, Card, Chip, ErrorText, Notice, Textarea } from "@/components/ui";
 import { PAY_METHOD_LABEL, UNPAID_BAN_HOURS, isGrubhub, type PayMethod } from "@/lib/config";
 import { firstName, money } from "@/lib/format";
-import { formatZelle, owesRunner, venmoPayUrl } from "@/lib/pay";
-import { itemsInline } from "@/lib/items";
+import { formatZelle, owesRunner, venmoAmount, venmoProfileUrl } from "@/lib/pay";
 import type { DartRequest, Dispute } from "@/lib/types";
 import { BackLink, ConfirmButton, ItemsCard, OrderHeader, PersonRow, PhotoCard, useAction } from "./bits";
 import type { Counterpart } from "./page";
@@ -180,7 +179,9 @@ function PayCard({ req, runner, receiptPhoto }: { req: DartRequest; runner: NonN
   const who = firstName(runner.name);
   const { pending, error, run } = useAction();
   const [copied, setCopied] = useState(false);
-  const note = `Dart: ${itemsInline(req.items).slice(0, 40)}`;
+  const [venmoCopied, setVenmoCopied] = useState(false);
+  // Short enough to type in Venmo; the runner matches it by amount and name.
+  const note = "Dart delivery";
   const reported = Boolean(req.paid_reported_at);
   const methods: PayMethod[] = [...(runner.venmo ? (["venmo"] as const) : []), ...(runner.zelle ? (["zelle"] as const) : [])];
 
@@ -216,14 +217,23 @@ function PayCard({ req, runner, receiptPhoto }: { req: DartRequest; runner: NonN
           ) : null}
           <div className="space-y-2.5">
             {runner.venmo ? (
-              <a
-                href={venmoPayUrl(runner.venmo, req.charged_cents!, note)}
-                target="_blank"
-                rel="noreferrer"
-                className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#008CFF] text-base font-bold text-white"
-              >
-                Pay {money(req.charged_cents)} on Venmo · @{runner.venmo}
-              </a>
+              <div className="space-y-1.5">
+                <a
+                  href={venmoProfileUrl(runner.venmo)}
+                  target="_blank"
+                  rel="noreferrer"
+                  // Copy the amount on the way out, so it's one paste in Venmo.
+                  onClick={() => navigator.clipboard?.writeText(venmoAmount(req.charged_cents!)).then(() => setVenmoCopied(true), () => {})}
+                  className="flex min-h-14 w-full flex-col items-center justify-center rounded-2xl bg-[#008CFF] px-4 py-2 text-center text-white"
+                >
+                  <span className="text-base font-bold">Pay {money(req.charged_cents)} on Venmo</span>
+                  <span className="break-all text-xs font-semibold text-white/85">@{runner.venmo}</span>
+                </a>
+                <p className="text-center text-xs text-muted">
+                  Opens @{runner.venmo} in Venmo. Tap <b>Pay</b>, {venmoCopied ? "paste the amount (copied)" : `enter ${money(req.charged_cents)}`}, and add
+                  the note &ldquo;{note}&rdquo;.
+                </p>
+              </div>
             ) : null}
             {runner.zelle ? (
               <button
@@ -256,7 +266,7 @@ function PayCard({ req, runner, receiptPhoto }: { req: DartRequest; runner: NonN
           </div>
           <ErrorText>{error}</ErrorText>
           <p className="text-xs leading-relaxed text-muted">
-            {who} paid for these with their own money. Not paying gets your account suspended right away, and banned after {UNPAID_BAN_HOURS}{" "}
+            {isGrubhub(req.store) ? `${who} picked up and delivered your order.` : `${who} paid for these with their own money.`} Not paying gets your account suspended right away, and banned after {UNPAID_BAN_HOURS}{" "}
             hours.
           </p>
         </>

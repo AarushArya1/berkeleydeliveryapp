@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Camera, CheckCircle2, Download, KeyRound, PartyPopper, Receipt, Ticket } from "lucide-react";
 import { confirmPaid, enterCode, markPurchased, releaseClaim, reportUnpaid, submitDropoff } from "@/app/actions";
 import { DeliveryCountdown } from "@/components/delivery-countdown";
+import { NotifyPrompt } from "@/components/notify-prompt";
 import { StatusPill } from "@/components/order-bits";
 import { PhotoCapture } from "@/components/photo-capture";
 import { RateForm, StarsShown } from "@/components/stars";
@@ -41,6 +42,7 @@ export function RunnerView(p: Props) {
         <BackLink href="/run/jobs" label="My runs" />
         <StatusPill status={req.status} as="runner" />
       </div>
+      {["claimed", "delivering", "dropped_off"].includes(req.status) ? <NotifyPrompt posted={false} as="runner" /> : null}
       <OrderHeader req={req} />
       {req.deliver_by && ["claimed", "delivering"].includes(req.status) ? (
         <DeliveryCountdown deliverBy={req.deliver_by} claimedAt={req.claimed_at} bought={req.status !== "claimed"} />
@@ -313,9 +315,13 @@ function CollectBox({ req, counterpart }: Pick<Props, "req" | "counterpart">) {
           {isGrubhub(req.store) ? "Runner fee (food prepaid on Grubhub)" : `${money(req.purchase_cents)} receipt + ${money(req.runner_fee_cents)} fee`}{from.length ? ` · from ${from.join(" or ")}` : ""}
         </p>
       </div>
-      {isGrubhub(req.store) ? null : <p className={req.receipt_confirmed_at ? "text-center text-sm font-semibold text-lime-700" : "text-center text-sm text-muted"}>
-        {req.receipt_confirmed_at ? `✓ ${who} confirmed the receipt` : `Waiting for ${who} to check the receipt and confirm the total`}
-      </p>}
+      {isGrubhub(req.store) ? null : req.receipt_confirmed_at ? (
+        <p className="flex items-center justify-center gap-1.5 text-center text-sm font-semibold text-lime-700">
+          <CheckCircle2 className="size-4" /> {who} confirmed the receipt
+        </p>
+      ) : (
+        <p className="text-center text-sm text-muted">Waiting for {who} to check the receipt and confirm the total</p>
+      )}
       {req.paid_reported_at && req.paid_method ? (
         <Notice tone="action">
           {who} says they paid you on <b>{PAY_METHOD_LABEL[req.paid_method]}</b>. Check your app, then confirm.

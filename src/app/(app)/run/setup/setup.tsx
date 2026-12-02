@@ -153,7 +153,7 @@ export function RunnerSetup({
 
       {allDone ? (
         <div className="animate-rise mt-6 space-y-3 text-center">
-          <p className="text-lg font-bold">You&apos;re ready to run 🏃</p>
+          <p className="text-lg font-bold">You&apos;re ready to run</p>
           <p className="text-sm text-muted">
             Heads up: from the moment you claim an order, you have {DELIVERY_WINDOW_MINUTES} minutes to buy it and hand it off.
           </p>

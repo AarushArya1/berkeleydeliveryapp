@@ -56,28 +56,40 @@ export async function sendSms(userId: string, body: string, requestId?: string) 
   await db.from("notifications").insert({ user_id: userId, request_id: requestId ?? null, channel: "sms", body, delivered });
 }
 
-export async function sendPush(userId: string, msg: { title: string; body: string; url?: string }, requestId?: string) {
+// Order updates are time-sensitive: deliver now (not batched for battery), and
+// drop them if the phone stays offline for hours, by which point they're stale.
+const PUSH_OPTIONS = { urgency: "high" as const, TTL: 6 * 3600 };
+
+export type PushOutcome = { configured: boolean; devices: number; delivered: number };
+
+export async function sendPush(userId: string, msg: { title: string; body: string; url?: string }, requestId?: string): Promise<PushOutcome> {
   const db = admin();
-  let delivered = false;
-  if (pushConfigured()) {
+  const outcome: PushOutcome = { configured: pushConfigured(), devices: 0, delivered: 0 };
+  if (outcome.configured) {
     const { data: subs } = await db.from("push_subscriptions").select("*").eq("user_id", userId);
-    const payload = JSON.stringify({ title: msg.title, body: msg.body, url: msg.url ?? "/" });
+    outcome.devices = subs?.length ?? 0;
+    // `tag` groups an order's updates so a newer one replaces the older on the lock screen.
+    const payload = JSON.stringify({ title: msg.title, body: msg.body, url: msg.url ?? "/", tag: requestId ? `order-${requestId}` : undefined });
     await Promise.all(
       (subs ?? []).map(async (s) => {
         try {
-          await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
-          delivered = true;
+          await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, PUSH_OPTIONS);
+          outcome.delivered++;
         } catch (e) {
           const status = (e as { statusCode?: number }).statusCode;
+          // Gone: forget it. The app re-registers the device next time it opens. (Not 403: that
+          // means our VAPID keys are wrong, and deleting would wipe every device.)
           if (status === 404 || status === 410) await db.from("push_subscriptions").delete().eq("id", s.id);
-          else console.error("push failed", e);
+          console.error("push failed", status, e instanceof Error ? e.message : e);
         }
       }),
     );
   }
+  const delivered = outcome.delivered > 0;
   await db
     .from("notifications")
-    .insert({ user_id: userId, request_id: requestId ?? null, channel: "push", body: `${msg.title} — ${msg.body}`, delivered });
+    .insert({ user_id: userId, request_id: requestId ?? null, channel: "push", body: `${msg.title}: ${msg.body}`, delivered });
+  return outcome;
 }
 
 export function orderUrl(requestId: string) {

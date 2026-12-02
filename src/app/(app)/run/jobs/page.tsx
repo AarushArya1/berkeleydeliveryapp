@@ -51,7 +51,7 @@ async function Jobs() {
       <Card className="mt-5 grid grid-cols-3 divide-x divide-line bg-lime-50/60 py-4 text-center">
         <Stat label="Earned" value={money(earned)} />
         <Stat label="Owed to you" value={money(owedToYou)} />
-        <Stat label="Rating" value={rating.avg ? `${rating.avg.toFixed(1)}★` : "—"} sub={`${completed} done`} />
+        <Stat label="Rating" value={rating.avg ? rating.avg.toFixed(1) : "—"} sub={rating.avg ? `rating · ${completed} done` : `${completed} done`} />
       </Card>
 
       {runs.length === 0 ? (

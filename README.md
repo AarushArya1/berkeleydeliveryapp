@@ -37,7 +37,7 @@ Dart is an early MVP, built to test demand. It's a mobile web app that can be in
 | **Find** | — | Feed filtered by the stores they're at or going to and by drop-off area (multi-select, defaults to their dorm). **Only orders at or under their max are shown.** The requester's name and exact spot stay hidden until claim |
 | **Claim** | Text + push: who claimed it and their ETA. A 4-digit handoff code appears in the app | Picks an ETA (≤ 45 min). Must accept a payment app the requester uses. **The 45-minute window starts** |
 | **Buy** | Text + push with the **exact** amount owed and the receipt photo. **Checks the photo against the total:** *Matches* → pay; *Doesn't match* → report (goes to the team) | Pays with their own money, then **uploads the receipt photo and its total**. The final fee is computed from that real price. Items photo optional |
-| **Handoff** | Sees the amount owed and the runner's Venmo (one-tap link with amount + note) or Zelle (copy), pays, taps **I paid**, gives the code | Enters the code once paid → done ("I got paid" if there's no code). Or **didn't pay** → requester is suspended, then banned after 24 hrs |
+| **Handoff** | Sees the amount owed and the runner's Venmo (one-tap link to their Venmo, amount copied) or Zelle (copy), pays, taps **I paid**, gives the code | Enters the code once paid → done ("I got paid" if there's no code). Or **didn't pay** → requester is suspended, then banned after 24 hrs |
 | **No-show** | Still owes the full amount | Leaves it at the spot with a photo, or keeps it and returns it with the receipt |
 | **After** | Rates the runner; can report a problem within 24 hrs | Rates the requester |
 

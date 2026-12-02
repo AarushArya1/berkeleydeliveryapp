@@ -77,7 +77,7 @@ function ProfileStep({ initial }: { initial: Initial }) {
       }}
     >
       <div>
-        <h1 className="text-3xl font-extrabold tracking-tight">You&apos;re verified 🎉</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight">You&apos;re verified</h1>
         <p className="mt-2 text-muted">A few details so runners can find you.</p>
       </div>
       <div>

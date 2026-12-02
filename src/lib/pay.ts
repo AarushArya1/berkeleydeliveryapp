@@ -32,10 +32,22 @@ export function formatZelle(contact: string) {
   return contact.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3");
 }
 
-/** Opens Venmo with the runner, amount and note filled in (falls back to the website). */
-export function venmoPayUrl(username: string, cents: number, note: string) {
-  const q = new URLSearchParams({ txn: "pay", audience: "private", recipients: username, amount: (cents / 100).toFixed(2), note });
-  return `https://venmo.com/?${q.toString()}`;
+/**
+ * The runner's Venmo profile. venmo.com/u/* is a universal link: on a phone
+ * with Venmo it opens straight to their profile in the app, and without the
+ * app it's their profile on the web. Never a dead end.
+ *
+ * (The old venmo.com/?txn=pay&... link prefilled the amount, but it's not a
+ * universal link: Safari loaded Venmo's website, which then tried to jump to
+ * a venmo:// address, and Safari showed "invalid address" when that failed.)
+ */
+export function venmoProfileUrl(username: string) {
+  return `https://venmo.com/u/${encodeURIComponent(username)}`;
+}
+
+/** "12.40": what to paste into Venmo's amount field. */
+export function venmoAmount(cents: number) {
+  return (cents / 100).toFixed(2);
 }
 
 /** Bought, and the runner hasn't confirmed being paid back yet. */

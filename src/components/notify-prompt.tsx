@@ -7,9 +7,9 @@ import { useClientValue } from "@/lib/use-client-value";
 import { PushButton } from "./push-button";
 import { Card, Notice } from "./ui";
 
-type PushState = "granted" | "denied" | "default" | "unsupported" | "needs-install";
+export type PushState = "granted" | "denied" | "default" | "unsupported" | "needs-install";
 
-function readPushState(): PushState {
+export function readPushState(): PushState {
   // iPhone only allows notifications once Dart is opened from the home screen.
   if (detectPlatform() === "ios" && !isStandalone()) return "needs-install";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "unsupported";
@@ -20,7 +20,7 @@ function readPushState(): PushState {
  * Shown on the requester's order while it waits for (or just got) a runner:
  * asks them to turn on notifications if they haven't on this device.
  */
-export function NotifyPrompt({ posted }: { posted: boolean }) {
+export function NotifyPrompt({ posted, as = "requester" }: { posted: boolean; as?: "requester" | "runner" }) {
   const state = useClientValue(readPushState, null);
   const [turnedOn, setTurnedOn] = useState(false);
 
@@ -47,9 +47,13 @@ export function NotifyPrompt({ posted }: { posted: boolean }) {
             {posted ? "Posted! Now turn on notifications" : "Turn on notifications"}
           </p>
           <p className="mt-0.5 text-sm leading-relaxed text-action-ink/80">
-            {state === "needs-install"
-              ? "Add Dart to your home screen to get a notification the moment a runner picks up your order. We'll still text you."
-              : "So you know the moment a runner picks up your order and when it's on the way."}
+            {as === "runner"
+              ? state === "needs-install"
+                ? "Add Dart to your home screen so you hear when the requester pays, cancels or is waiting for you."
+                : "So you hear the moment the requester pays, cancels or is waiting for you."
+              : state === "needs-install"
+                ? "Add Dart to your home screen to get a notification the moment a runner picks up your order. We'll still text you."
+                : "So you know the moment a runner picks up your order and when it's on the way."}
           </p>
         </div>
       </div>

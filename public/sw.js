@@ -10,28 +10,34 @@ self.addEventListener("push", (event) => {
   } catch {
     if (event.data) data.body = event.data.text();
   }
-  event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      icon: "/pwa-icon/192",
-      badge: "/pwa-icon/192",
-      data: { url: data.url },
-    }),
-  );
+  const options = {
+    body: data.body,
+    icon: "/pwa-icon/192",
+    badge: "/pwa-icon/192",
+    data: { url: data.url },
+  };
+  // One notification per order: a newer update replaces the older one, and still buzzes.
+  if (data.tag) Object.assign(options, { tag: data.tag, renotify: true });
+  event.waitUntil(self.registration.showNotification(data.title, options));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = new URL(event.notification.data?.url || "/", self.location.origin).href;
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
-      for (const w of wins) {
-        if ("focus" in w) {
-          w.navigate(url);
-          return w.focus();
-        }
+    (async () => {
+      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const win = wins.find((w) => new URL(w.url).origin === self.location.origin);
+      if (win) {
+        // Focus first (allowed during a notification click), then go to the order.
+        // navigate() fails on a window this worker doesn't control yet, so fall back to a new one.
+        try {
+          await win.focus();
+          if (win.url !== url) await win.navigate(url);
+          return;
+        } catch {}
       }
-      return self.clients.openWindow(url);
-    }),
+      await self.clients.openWindow(url);
+    })(),
   );
 });
