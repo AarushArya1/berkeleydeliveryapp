@@ -394,8 +394,12 @@ export async function reportPaid(requesterId: string, requestId: string, method:
   const req = await getRequest(requestId);
   if (!req || req.requester_id !== requesterId || !owesRunner(req)) return fail("Nothing to pay on this order");
   if (!(method in PAY_METHOD_LABEL)) return fail("Pick how you paid");
-  if (!req.receipt_confirmed_at) return fail("Check and confirm the receipt first");
   if (req.paid_reported_at) return { ok: true };
+  if (!req.receipt_confirmed_at) {
+    // A reported receipt is with the Dart team: paying the amount shown carries on as usual.
+    const { data: report } = await admin().from("disputes").select("id").eq("request_id", req.id).eq("kind", "requester").eq("status", "open").limit(1);
+    if (!report?.length) return fail("Check and confirm the receipt first");
+  }
 
   const now = Date.now();
   const { data } = await admin()
@@ -543,6 +547,11 @@ export async function cancelRequest(requesterId: string, requestId: string): Pro
 
 export const DISPUTE_REASONS = ["Receipt doesn't match", "Wrong or missing items", "Items damaged", "Asked for more than the receipt", "Runner never showed up", "Other"] as const;
 
+/**
+ * Requester: something's wrong (receipt doesn't match, missing items...). It's
+ * recorded for the Dart team to review, but the order carries on as usual: the
+ * runner can still take the code and finish the handoff. Both sides are told.
+ */
 export async function openDispute(requesterId: string, requestId: string, reason: string, details: string): Promise<ActionResult> {
   const req = await getRequest(requestId);
   if (!req || req.requester_id !== requesterId) return fail("Request not found");
@@ -552,11 +561,19 @@ export async function openDispute(requesterId: string, requestId: string, reason
     req.status === "completed" && req.completed_at && Date.now() - new Date(req.completed_at).getTime() < DISPUTE_WINDOW_HOURS * 3600_000;
   if (!inProgress && !recentlyDone) return fail("This order can't be reported");
 
-  const updated = await transition(req.id, req.status, { status: "disputed", status_before_dispute: req.status, auto_complete_at: null });
-  if (!updated) return fail("This order just changed. Refresh and try again.");
+  const db = admin();
+  const { data: already } = await db.from("disputes").select("id").eq("request_id", req.id).eq("kind", "requester").eq("status", "open").limit(1);
+  if (already?.length) return fail("You already reported this order. The Dart team is reviewing it.");
+  const { error } = await db.from("disputes").insert({ request_id: req.id, opened_by: requesterId, kind: "requester", reason, details: details.trim().slice(0, 1000) || null });
+  if (error) return fail("Couldn't send your report. Try again.");
 
-  await admin().from("disputes").insert({ request_id: req.id, opened_by: requesterId, kind: "requester", reason, details: details.trim().slice(0, 1000) || null });
-  notifyPush(req.runner_id, "A problem was reported on your order", "The Dart team is reviewing it and will contact you.", req);
+  const finishing = inProgress ? " Your order continues as usual in the meantime." : "";
+  notifyPush(req.requester_id, "Report sent to the Dart team", `"${reason}" on ${shortItems(req.items)}. The team will review it and contact you both.${finishing}`, req);
+  const runnerMsg = `The requester reported "${reason}" on ${shortItems(req.items)}. The Dart team will review it and may contact you.${
+    inProgress ? " Nothing changes for now: finish the order and enter their code as usual." : ""
+  }`;
+  if (req.runner_id) inBackground(() => sendSms(req.runner_id!, `Dart: ${runnerMsg}`, req.id));
+  notifyPush(req.runner_id, "The requester reported a problem", runnerMsg, req);
   await notifyAdmins("New report", `${reason}: ${shortItems(req.items)}`, req.id);
   return { ok: true };
 }
@@ -599,11 +616,18 @@ export async function resolveDispute(
   const { data: dispute } = await db.from("disputes").select("*").eq("id", disputeId).single();
   if (!dispute || dispute.status !== "open") return fail("Already resolved");
   const req = await getRequest(dispute.request_id);
-  if (!req || req.status !== "disputed") return fail("Order is not in review");
+  if (!req) return fail("Order not found");
 
   const now = new Date().toISOString();
   await db.from("disputes").update({ status: "resolved", resolution_note: input.note.trim() || null, resolved_at: now }).eq("id", disputeId);
-  if (input.outcome === "settled") {
+  if (req.status !== "disputed") {
+    // A requester's report doesn't pause the order. "Resolved" leaves it as it is;
+    // "nothing owed" closes it (the team sorts out any money already sent).
+    if (input.outcome === "cancel" && req.status === "completed") await transition(req.id, "completed", { status: "refunded" });
+    else if (input.outcome === "cancel" && !["cancelled", "expired", "refunded"].includes(req.status)) {
+      await transition(req.id, req.status, { status: "cancelled", cancelled_at: now, cancelled_stage: req.purchase_cents != null ? "after_purchase" : "after_claim", completed_at: now, auto_complete_at: null });
+    }
+  } else if (input.outcome === "settled") {
     // Payment sorted out (or the problem wasn't real): the order counts as done.
     if (req.status_before_dispute === "completed") await transition(req.id, "disputed", { status: "completed" });
     else await settle(req, "admin");
@@ -649,6 +673,20 @@ export async function runMaintenance({ force = false } = {}) {
     .returns<DartRequest[]>();
   for (const req of expired ?? []) {
     notifyPush(req.requester_id, "Your request closed", `No runner picked up "${shortItems(req.items)}". You don't owe anything.`, req);
+  }
+
+  // Older requester reports paused the order, so the runner couldn't take the code.
+  // Put those back where they were; the report itself stays open for review.
+  const { data: paused } = await db
+    .from("requests")
+    .select("id, status_before_dispute, disputes!inner(kind, status)")
+    .eq("status", "disputed")
+    .in("status_before_dispute", ["claimed", "delivering", "dropped_off", "completed"])
+    .eq("disputes.kind", "requester")
+    .eq("disputes.status", "open");
+  for (const r of paused ?? []) {
+    const { data: unpaid } = await db.from("disputes").select("id").eq("request_id", r.id).eq("kind", "unpaid").eq("status", "open").limit(1);
+    if (!unpaid?.length) await transition(r.id, "disputed", { status: r.status_before_dispute, status_before_dispute: null });
   }
 
   // Requester said they paid and the runner never confirmed or reported: done.

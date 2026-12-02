@@ -113,6 +113,8 @@ async function Order({ params, searchParams }: Pick<PageProps<"/orders/[id]">, "
     itemsPhoto,
     dropoffPhoto,
     dispute: dispute ?? null,
+    // A requester's report that's still with the Dart team. The order carries on meanwhile.
+    openReport: dispute?.status === "open" && dispute.kind === "requester" && req.status !== "disputed" ? dispute : null,
     myRating: myRating?.stars ?? null,
   };
 
@@ -120,7 +122,7 @@ async function Order({ params, searchParams }: Pick<PageProps<"/orders/[id]">, "
     return (
       <>
         <RealtimeRefresh channel={`order-${id}`} filter={`id=eq.${id}`} />
-        <RequesterView {...shared} code={codeRow?.code ?? null} posted={posted} canDispute={canDispute(req)} />
+        <RequesterView {...shared} code={codeRow?.code ?? null} posted={posted} canDispute={canDispute(req) && !(dispute?.status === "open" && dispute.kind === "requester")} />
       </>
     );
   }

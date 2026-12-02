@@ -26,10 +26,10 @@ export function DisputeResolver({ disputeId, unpaid }: { disputeId: string; unpa
       <ErrorText>{error}</ErrorText>
       <div className="flex gap-2">
         <Button size="sm" loading={pending} onClick={() => go("settled")}>
-          {unpaid ? "Paid now: complete it" : "Resolved: complete it"}
+          {unpaid ? "Paid now: complete it" : "Resolved: close the report"}
         </Button>
         <Button size="sm" variant="secondary" loading={pending} onClick={() => go("cancel")}>
-          Close: nothing owed
+          Cancel order: nothing owed
         </Button>
       </div>
     </div>

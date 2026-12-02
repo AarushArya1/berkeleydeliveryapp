@@ -176,6 +176,7 @@ async function Dashboard() {
                   {d.details ? <p className="rounded-xl bg-lime-25 p-3 text-sm text-muted">&ldquo;{d.details}&rdquo;</p> : null}
                   <p className="text-xs text-muted">
                     {d.kind === "unpaid" ? "Runner says they weren't paid · " : ""}
+                    Order {r.status.replace("_", " ")} · 
                     Owed {money(r.charged_cents)} · receipt {money(r.purchase_cents)} · fee {money(r.runner_fee_cents)}
                     {r.paid_reported_at ? ` · requester says paid on ${r.paid_method}` : " · requester hasn't said they paid"}
                   </p>

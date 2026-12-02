@@ -27,6 +27,7 @@ type Props = {
   itemsPhoto: string | null;
   dropoffPhoto: string | null;
   dispute: Dispute | null;
+  openReport: Dispute | null;
   myRating: number | null;
   receiptPhoto: string | null;
 };
@@ -50,6 +51,16 @@ export function RunnerView(p: Props) {
       <Card className="px-2 py-4">
         <Timeline req={req} />
       </Card>
+      {p.openReport ? (
+        <Notice tone="warn">
+          <b>
+            {requester} reported a problem: {p.openReport.reason.toLowerCase()}.
+          </b>{" "}
+          The Dart team will review it and may contact you.
+          {["claimed", "delivering", "dropped_off"].includes(req.status) ? " Nothing changes for now: finish the order and enter their code as usual." : ""}
+          {p.openReport.details ? <span className="mt-1.5 block italic">&ldquo;{p.openReport.details}&rdquo;</span> : null}
+        </Notice>
+      ) : null}
 
       {req.status === "claimed" ? isGrubhub(req.store) ? <PickupStep {...p} /> : <BuyStep {...p} /> : null}
       {req.status === "delivering" ? <HandoffStep {...p} /> : null}
@@ -58,7 +69,7 @@ export function RunnerView(p: Props) {
           <Notice tone="lime">
             You left it at the drop-off spot. {requester} still owes you, and was told to pay now in the app.
           </Notice>
-          <CollectBox req={req} counterpart={p.counterpart} />
+          <CollectBox req={req} counterpart={p.counterpart} openReport={p.openReport} />
         </Card>
       ) : null}
       {req.status === "completed" ? (
@@ -90,7 +101,7 @@ export function RunnerView(p: Props) {
                   {requester} cancelled after you bought it, so they still owe you the full amount. If they don&apos;t pay, report it and return
                   the items with your receipt.
                 </Notice>
-                <CollectBox req={req} counterpart={p.counterpart} />
+                <CollectBox req={req} counterpart={p.counterpart} openReport={p.openReport} />
               </>
             ) : (
               <Notice tone="lime">{requester} cancelled after you bought it, and paid you back. All settled.</Notice>
@@ -111,7 +122,7 @@ export function RunnerView(p: Props) {
               You reported that {requester} didn&apos;t pay. Their account is suspended, and banned if they don&apos;t pay within {UNPAID_BAN_HOURS} hours.
               If they pay you, confirm it here.
             </Notice>
-            <CollectBox req={req} counterpart={p.counterpart} />
+            <CollectBox req={req} counterpart={p.counterpart} openReport={p.openReport} />
           </Card>
         ) : (
           <Notice tone="warn">
@@ -268,7 +279,7 @@ function PickupStep({ req, grubhubCode }: Props) {
 // Step 2: hand it off and get paid (or the no-show fallback)
 // ---------------------------------------------------------------------------
 
-function HandoffStep({ req, spot, counterpart }: Props) {
+function HandoffStep({ req, spot, counterpart, openReport }: Props) {
   const [fallback, setFallback] = useState(false);
   const who = firstName(counterpart?.name);
 
@@ -282,7 +293,7 @@ function HandoffStep({ req, spot, counterpart }: Props) {
             finish.
           </p>
         </div>
-        <CollectBox req={req} counterpart={counterpart} />
+        <CollectBox req={req} counterpart={counterpart} openReport={openReport} />
       </Card>
 
       {fallback ? (
@@ -297,7 +308,7 @@ function HandoffStep({ req, spot, counterpart }: Props) {
 }
 
 /** What the requester owes, how they'll pay, and the runner's "got paid" / "didn't pay" buttons. */
-function CollectBox({ req, counterpart }: Pick<Props, "req" | "counterpart">) {
+function CollectBox({ req, counterpart, openReport }: Pick<Props, "req" | "counterpart" | "openReport">) {
   const { pending, error, run } = useAction();
   const [reporting, setReporting] = useState(false);
   const who = firstName(counterpart?.name);
@@ -319,6 +330,8 @@ function CollectBox({ req, counterpart }: Pick<Props, "req" | "counterpart">) {
         <p className="flex items-center justify-center gap-1.5 text-center text-sm font-semibold text-lime-700">
           <CheckCircle2 className="size-4" /> {who} confirmed the receipt
         </p>
+      ) : openReport ? (
+        <p className="text-center text-sm text-muted">The receipt is with the Dart team for review. Collect the amount above as usual.</p>
       ) : (
         <p className="text-center text-sm text-muted">Waiting for {who} to check the receipt and confirm the total</p>
       )}

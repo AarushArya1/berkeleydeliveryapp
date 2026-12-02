@@ -24,6 +24,7 @@ type Props = {
   itemsPhoto: string | null;
   dropoffPhoto: string | null;
   dispute: Dispute | null;
+  openReport: Dispute | null;
   myRating: number | null;
   receiptPhoto: string | null;
   /** 4-digit handoff code: given to the runner after paying. */
@@ -65,7 +66,24 @@ export function RequesterView(p: Props) {
         <StatusHero {...p} runner={runner} />
       )}
 
-      {owes && p.counterpart ? <PayCard req={req} runner={p.counterpart} receiptPhoto={p.receiptPhoto} /> : null}
+      {p.openReport ? (
+        <Notice tone="warn">
+          <span className="flex gap-2.5">
+            <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+            <span>
+              <b>You reported: {p.openReport.reason.toLowerCase()}.</b>{" "}
+              {owes && !req.receipt_confirmed_at ? "Your receipt is with the Dart team. They'll" : "The Dart team will"} review it and
+              contact you both.
+              {["claimed", "delivering", "dropped_off"].includes(req.status)
+                ? ` Your order continues as usual: when you get your items, pay ${runner} and give them your code.`
+                : ""}
+              {owes && !req.receipt_confirmed_at ? " If they find a mistake, they'll sort out the difference." : ""}
+            </span>
+          </span>
+        </Notice>
+      ) : null}
+
+      {owes && p.counterpart ? <PayCard req={req} runner={p.counterpart} receiptPhoto={p.receiptPhoto} problemReported={Boolean(p.openReport)} /> : null}
 
       {p.code && ["claimed", "delivering"].includes(req.status) ? (
         <Card className="bg-lime-50 p-5 text-center">
@@ -93,7 +111,7 @@ export function RequesterView(p: Props) {
       ) : null}
 
       <PhotoCard src={p.dropoffPhoto} caption="Left at your drop-off spot" />
-      {req.receipt_confirmed_at || !owes ? (
+      {req.receipt_confirmed_at || !owes || p.openReport ? (
         <PhotoCard src={p.receiptPhoto} caption={isGrubhub(req.store) ? "Your order, picked up" : `Receipt · ${money(req.purchase_cents)}`} />
       ) : null}
       <PhotoCard src={p.itemsPhoto} caption="Your items" />
@@ -149,13 +167,16 @@ function ReceiptCheck({ req, who, receiptPhoto }: { req: DartRequest; who: strin
       <ErrorText>{error}</ErrorText>
       {mismatch ? (
         <div className="animate-rise space-y-3 rounded-2xl border border-danger/30 bg-danger-soft/40 p-4">
-          <p className="text-sm text-ink">The Dart team will look at the receipt and sort it out with you both. Don&apos;t pay until then.</p>
+          <p className="text-sm text-ink">
+            The Dart team will look at the receipt and sort it out with you both. Your order keeps going: you can still pay {who} and give
+            your code at handoff, and the team settles any difference.
+          </p>
           <Textarea value={details} onChange={(e) => setDetails(e.target.value)} placeholder="What's different? (optional)" maxLength={1000} className="min-h-16" />
           <div className="flex gap-2">
             <Button variant="secondary" className="flex-1" onClick={() => setMismatch(false)}>
               Back
             </Button>
-            <Button variant="danger" className="flex-1" loading={pending} onClick={() => run(() => openDispute(req.id, "Receipt doesn't match", details))}>
+            <Button variant="danger" className="flex-1" loading={pending} onClick={() => run(() => openDispute(req.id, "Receipt doesn't match", details), () => setMismatch(false))}>
               Report
             </Button>
           </div>
@@ -175,7 +196,17 @@ function ReceiptCheck({ req, who, receiptPhoto }: { req: DartRequest; who: strin
 }
 
 /** Pay the runner: the amount, their Venmo / Zelle, and "I've paid". */
-function PayCard({ req, runner, receiptPhoto }: { req: DartRequest; runner: NonNullable<Counterpart>; receiptPhoto: string | null }) {
+function PayCard({
+  req,
+  runner,
+  receiptPhoto,
+  problemReported,
+}: {
+  req: DartRequest;
+  runner: NonNullable<Counterpart>;
+  receiptPhoto: string | null;
+  problemReported: boolean;
+}) {
   const who = firstName(runner.name);
   const { pending, error, run } = useAction();
   const [copied, setCopied] = useState(false);
@@ -193,7 +224,7 @@ function PayCard({ req, runner, receiptPhoto }: { req: DartRequest; runner: NonN
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-bold uppercase tracking-wider text-muted">
-            {reported ? "You paid" : req.receipt_confirmed_at ? `Pay ${who}` : "Check your receipt"}
+            {reported ? "You paid" : req.receipt_confirmed_at || problemReported ? `Pay ${who}` : "Check your receipt"}
           </p>
           <p className="text-3xl font-extrabold tabular-nums">{money(req.charged_cents)}</p>
         </div>
@@ -204,7 +235,7 @@ function PayCard({ req, runner, receiptPhoto }: { req: DartRequest; runner: NonN
         totalLabel="Total"
         itemsLabel={isGrubhub(req.store) ? "Food, paid on Grubhub" : undefined}
       />
-      {!req.receipt_confirmed_at ? (
+      {!req.receipt_confirmed_at && !problemReported ? (
         <ReceiptCheck req={req} who={who} receiptPhoto={receiptPhoto} />
       ) : reported ? (
         <Notice tone="lime">
@@ -275,7 +306,7 @@ function PayCard({ req, runner, receiptPhoto }: { req: DartRequest; runner: NonN
   );
 }
 
-function StatusHero({ req, runner, dispute, myRating }: Props & { runner: string }) {
+function StatusHero({ req, runner, dispute, myRating, openReport }: Props & { runner: string }) {
   const hero = (icon: React.ReactNode, title: React.ReactNode, body?: React.ReactNode) => (
     <Card className="flex items-start gap-3.5 p-5">
       <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-action-soft text-action">{icon}</span>
@@ -309,7 +340,9 @@ function StatusHero({ req, runner, dispute, myRating }: Props & { runner: string
         isGrubhub(req.store) ? <>Picked up · on the way</> : <>Bought for {money(req.purchase_cents)} · on the way</>,
         req.receipt_confirmed_at
           ? "Head to your drop-off spot. Pay your runner when they hand you your items, then give your code."
-          : "Check the receipt below and confirm the total. Then pay your runner at handoff.",
+          : openReport
+            ? "Head to your drop-off spot. Pay your runner when they hand you your items, then give your code."
+            : "Check the receipt below and confirm the total. Then pay your runner at handoff.",
       );
     case "dropped_off":
       return hero(
@@ -397,7 +430,7 @@ function Actions({ req, runner, canDispute }: Props & { runner: string }) {
               <Button variant="secondary" className="flex-1" onClick={() => setDisputing(false)}>
                 Back
               </Button>
-              <Button className="flex-1" disabled={!reason} loading={pending} onClick={() => run(() => openDispute(req.id, reason, details))}>
+              <Button className="flex-1" disabled={!reason} loading={pending} onClick={() => run(() => openDispute(req.id, reason, details), () => setDisputing(false))}>
                 Report
               </Button>
             </div>

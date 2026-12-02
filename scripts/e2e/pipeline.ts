@@ -277,8 +277,61 @@ async function main() {
   await flushAfter();
   check("second order completed via confirmation", (await getReq(id2)).status === "completed");
 
+  // A requester's report doesn't stop the handoff ------------------------------
+  section("7. Requester reports a problem mid-order; the handoff still works");
+  const rep = must(await orders.createRequest(requester.id, { ...input, items: `${ITEMS} (report)` }), "third request posted");
+  const id4 = (rep as { data: { id: string } }).data.id;
+  created.requests.push(id4);
+  must(await orders.claimRequest(runner.id, id4, 15), "claimed");
+  must(await orders.markPurchased(runner.id, id4, photo("receipt"), null, 1500), "receipt uploaded");
+  must(await orders.openDispute(requester.id, id4, "Receipt doesn't match", "e2e: total looks off"), "requester reported \"Receipt doesn't match\"");
+  await flushAfter();
+  let r4 = await getReq(id4);
+  check("the order keeps going (still out for delivery, not paused)", r4.status === "delivering", r4.status);
+  const { data: rep4 } = await db.from("disputes").select("kind, status, reason, details").eq("request_id", id4);
+  check("the report is recorded for the Dart team", rep4?.length === 1 && rep4[0].status === "open" && rep4[0].kind === "requester", rep4);
+  const { data: n4 } = await db.from("notifications").select("user_id, channel, body").eq("request_id", id4).ilike("body", "%report%");
+  check("the requester is notified", (n4 ?? []).some((n) => n.user_id === requester.id && n.channel === "push"), n4);
+  check("the runner is notified (push and text)", ["push", "sms"].every((c) => (n4 ?? []).some((n) => n.user_id === runner.id && n.channel === c)), n4);
+  check("reporting twice is refused", !(await orders.openDispute(requester.id, id4, "Other", "")).ok);
+  if (BASE_URL) {
+    const rv = await page(runner, `/orders/${id4}`);
+    check("runner's page shows the report and still has the code box", rv.status === 200 && rv.html.includes("reported a problem") && rv.html.includes("Nothing changes for now"), rv.status);
+    const qv = await page(requester, `/orders/${id4}`);
+    check("requester's page says the order continues", qv.status === 200 && qv.html.includes("You reported") && qv.html.includes("Your order continues as usual"), qv.status);
+    check("requester's page says the receipt is with the Dart team (not \"check your receipt\")", qv.html.includes("Your receipt is with the Dart team") && !qv.html.includes("Check the receipt below"), qv.status);
+    check("runner's page says the receipt is with the Dart team (not \"waiting for them to check\")", rv.html.includes("The receipt is with the Dart team") && !rv.html.includes("to check the receipt and confirm"), rv.status);
+  }
+  must(await orders.reportPaid(requester.id, id4, "venmo"), "requester can tap \"I paid\" without confirming the reported receipt");
+  const { data: c4 } = await db.from("request_codes").select("code").eq("request_id", id4).single();
+  must(await orders.completeWithCode(runner.id, id4, c4!.code), "runner entered the handoff code anyway");
+  await flushAfter();
+  r4 = await getReq(id4);
+  check("order completed via code", r4.status === "completed" && r4.completion_method === "code", r4.status);
+  const { data: rep4b } = await db.from("disputes").select("id, status").eq("request_id", id4).single();
+  check("the report stays open for review after completion", rep4b?.status === "open", rep4b);
+  await db.from("profiles").update({ is_admin: true }).eq("id", runner.id);
+  const resolved = await orders.resolveDispute(runner.id, rep4b!.id, { outcome: "settled", banRequester: false, suspendRunner: false, note: "e2e: checked" });
+  await db.from("profiles").update({ is_admin: false }).eq("id", runner.id);
+  check("the Dart team can close the report", resolved.ok, resolved);
+  check("closing it leaves the order completed", (await getReq(id4)).status === "completed");
+
+  // Orders paused by a report under the old rules get unstuck.
+  const old = must(await orders.createRequest(requester.id, { ...input, items: `${ITEMS} (old report)` }), "fourth request posted");
+  const id5 = (old as { data: { id: string } }).data.id;
+  created.requests.push(id5);
+  must(await orders.claimRequest(runner.id, id5, 15), "claimed");
+  must(await orders.markPurchased(runner.id, id5, photo("receipt"), null, 1500), "receipt uploaded");
+  await db.from("requests").update({ status: "disputed", status_before_dispute: "delivering" }).eq("id", id5);
+  await db.from("disputes").insert({ request_id: id5, opened_by: requester.id, kind: "requester", reason: "Receipt doesn't match" });
+  await orders.runMaintenance({ force: true });
+  await flushAfter();
+  check("an order paused by an old-style report goes back to delivering", (await getReq(id5)).status === "delivering", (await getReq(id5)).status);
+  const { data: c5 } = await db.from("request_codes").select("code").eq("request_id", id5).single();
+  must(await orders.completeWithCode(runner.id, id5, c5!.code), "and the runner can enter the code");
+
   // Grubhub pickup from campus dining -------------------------------------------
-  section("7. Grubhub pickup (campus dining, prepaid)");
+  section("8. Grubhub pickup (campus dining, prepaid)");
   const { error: schemaErr } = await db.from("request_private").select("grubhub_code").limit(1);
   if (schemaErr) {
     check("migration 0007_grubhub_pickup.sql is applied (run it in the Supabase SQL Editor)", false, schemaErr.message);
