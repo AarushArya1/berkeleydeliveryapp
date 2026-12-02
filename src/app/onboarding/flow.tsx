@@ -10,9 +10,15 @@ import { InstallGuide, useInstallState } from "@/components/install-guide";
 import { Logo } from "@/components/logo";
 import { PayAccountFields } from "@/components/pay-accounts";
 import { PushButton } from "@/components/push-button";
-import { Button, Card, Checkbox, ErrorText, Input, Label, Select } from "@/components/ui";
+import { ComboSelect } from "@/components/combobox";
+import { Button, Card, Checkbox, ErrorText, Input, Label } from "@/components/ui";
 import { DROPOFF_GROUPS, UNPAID_BAN_HOURS } from "@/lib/config";
 import { REPORTABLE } from "@/lib/legal";
+
+const DORM_OPTIONS = [
+  ...DROPOFF_GROUPS.slice(0, 2).flatMap((g) => g.spots.map((s) => ({ value: s.name, label: s.name, group: g.name }))),
+  { value: "Off-campus", label: "Off-campus", group: "Other", keywords: "elsewhere commute home" },
+];
 
 type Done = { profile: boolean; homeScreen: boolean; terms: boolean };
 type Initial = { fullName: string; dorm: string; phone: string; venmo: string; zelle: string };
@@ -88,19 +94,7 @@ function ProfileStep({ initial }: { initial: Initial }) {
         <Label htmlFor="dorm" hint="Your default drop-off">
           Where you live
         </Label>
-        <Select id="dorm" value={dorm} onChange={(e) => setDorm(e.target.value)}>
-          <option value="" disabled>
-            Choose your dorm or area
-          </option>
-          {DROPOFF_GROUPS.slice(0, 2).map((g) => (
-            <optgroup key={g.name} label={g.name}>
-              {g.spots.map((s) => (
-                <option key={s.name}>{s.name}</option>
-              ))}
-            </optgroup>
-          ))}
-          <option>Off-campus</option>
-        </Select>
+        <ComboSelect id="dorm" value={dorm} onChange={setDorm} options={DORM_OPTIONS} placeholder="Search your dorm or area" empty="Not listed? Pick Off-campus" />
       </div>
       <div>
         <Label htmlFor="phone" hint="For order texts">

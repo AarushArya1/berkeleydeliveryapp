@@ -4,11 +4,12 @@ import { useState } from "react";
 import { useClientValue } from "@/lib/use-client-value";
 import Link from "next/link";
 import clsx from "clsx";
-import { Check, Home, MapPin, Store } from "lucide-react";
+import { Home, MapPin, Store } from "lucide-react";
 import { StoreAvatar } from "@/components/order-bits";
 import { TimeLeft } from "@/components/time-left";
-import { Card, Chip, EmptyState } from "@/components/ui";
-import { LAUNCH_ZONES, STORES, getStore } from "@/lib/config";
+import { ComboMulti } from "@/components/combobox";
+import { Card, EmptyState } from "@/components/ui";
+import { DROPOFF_GROUPS, LAUNCH_ZONES, STORES, getStore } from "@/lib/config";
 import { money } from "@/lib/format";
 import { itemsInline } from "@/lib/items";
 import type { DartRequest } from "@/lib/types";
@@ -38,7 +39,7 @@ function parseFilter(raw: string | null, fallback: string[]): string[] {
 
 const readStores = () => readFilter("stores");
 const readZones = () => readFilter("zones");
-const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+const ZONE_GROUP: Record<string, string> = Object.fromEntries(DROPOFF_GROUPS.flatMap((g) => g.spots.map((s) => [s.name, g.name])));
 
 export function Feed({
   requests,
@@ -56,13 +57,11 @@ export function Feed({
   const [pickedZones, setPickedZones] = useState<string[] | null>(null);
   const stores = pickedStores ?? parseFilter(savedStores, []);
   const zones = pickedZones ?? parseFilter(savedZones, homeZones);
-  const toggleStore = (id: string) => {
-    const next = toggle(stores, id);
+  const setStoreFilter = (next: string[]) => {
     setPickedStores(next);
     saveFilter("stores", next);
   };
-  const toggleZone = (z: string) => {
-    const next = toggle(zones, z);
+  const setZoneFilter = (next: string[]) => {
     setPickedZones(next);
     saveFilter("zones", next);
   };
@@ -80,33 +79,42 @@ export function Feed({
       <FilterLabel icon={<Store className="size-3.5" />} hint={stores.length === 0 ? "All stores" : null}>
         I&apos;m at or going to
       </FilterLabel>
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-        {STORES.map((s) => (
-          <CheckChip key={s.id} checked={stores.includes(s.id)} onClick={() => toggleStore(s.id)}>
-            {s.name}
-            {counts[s.id] ? (
-              <span className={stores.includes(s.id) ? "text-white/80" : "text-lime-700"}>{counts[s.id]}</span>
-            ) : null}
-          </CheckChip>
-        ))}
-      </div>
+      <ComboMulti
+        id="store-filter"
+        values={stores}
+        onChange={setStoreFilter}
+        options={STORES.map((s) => ({
+          value: s.id,
+          label: s.name,
+          group: s.grubhub ? "Campus dining (Grubhub)" : "Stores",
+          hint: counts[s.id] ? `${counts[s.id]} open` : undefined,
+          keywords: s.where,
+        }))}
+        placeholder="Type a store to filter"
+        addPlaceholder="Add a store"
+      />
 
       <FilterLabel icon={<MapPin className="size-3.5" />} hint={zones.length === 0 ? "All areas" : null} className="mt-4">
         Delivering to
       </FilterLabel>
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-        {zoneOrder.map((z) => (
-          <CheckChip key={z} checked={zones.includes(z)} onClick={() => toggleZone(z)}>
-            {z}
-            {homeZones.includes(z) ? <Home className="size-3.5 opacity-70" /> : null}
-          </CheckChip>
-        ))}
-      </div>
+      <ComboMulti
+        id="zone-filter"
+        values={zones}
+        onChange={setZoneFilter}
+        options={zoneOrder.map((z) => ({
+          value: z,
+          label: z,
+          group: homeZones.includes(z) ? "Where you live" : ZONE_GROUP[z],
+        }))}
+        placeholder="Type a dorm or area to filter"
+        addPlaceholder="Add an area"
+        tokenIcon={(z) => (homeZones.includes(z) ? <Home className="size-3.5 opacity-80" /> : null)}
+      />
 
       <div className="mt-5 space-y-3">
         {shown.length === 0 ? (
           <EmptyState icon={<Store className="size-7" />} title="No open orders here yet">
-            {requests.length > 0 ? "Tick more stores or areas to see more." : "New requests show up here instantly."}
+            {requests.length > 0 ? "Remove a store or area filter to see more." : "New requests show up here instantly."}
           </EmptyState>
         ) : (
           shown.map((r) => <FeedCard key={r.id} req={r} />)
@@ -134,23 +142,6 @@ function FilterLabel({
       </p>
       {hint ? <span className="text-xs font-semibold text-muted">{hint}</span> : null}
     </div>
-  );
-}
-
-/** A chip that ticks on and off, so several can be picked at once. */
-function CheckChip({ checked, children, onClick }: { checked: boolean; children: React.ReactNode; onClick: () => void }) {
-  return (
-    <Chip selected={checked} role="checkbox" aria-checked={checked} aria-pressed={undefined} onClick={onClick} className="pl-2.5">
-      <span
-        className={clsx(
-          "flex size-[18px] items-center justify-center rounded-md border-2",
-          checked ? "border-white bg-white text-action" : "border-lime-300 bg-white",
-        )}
-      >
-        {checked ? <Check className="size-3" strokeWidth={4} /> : null}
-      </span>
-      {children}
-    </Chip>
   );
 }
 

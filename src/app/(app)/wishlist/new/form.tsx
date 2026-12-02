@@ -5,7 +5,8 @@ import clsx from "clsx";
 import { ChevronDown, HandCoins, Lock, Minus, Plus, Ticket } from "lucide-react";
 import { postRequest } from "@/app/actions";
 import { PriceBreakdown } from "@/components/order-bits";
-import { Button, Card, Checkbox, Chip, ErrorText, Input, Label, Notice, Select, Textarea } from "@/components/ui";
+import { ComboSelect } from "@/components/combobox";
+import { Button, Card, Checkbox, ErrorText, Input, Label, Notice, Select, Textarea } from "@/components/ui";
 import {
   DROPOFF_GROUPS,
   DURATIONS,
@@ -25,6 +26,13 @@ import { serializeItems, splitItems, type ItemLine } from "@/lib/items";
 import { ItemList } from "./item-list";
 
 const MIN = LIMITS.minOrderCents / 100;
+
+const ZONE_OPTIONS = DROPOFF_GROUPS.flatMap((g) => g.spots.map((s) => ({ value: s.name, label: s.name, group: g.name })));
+const DURATION_OPTIONS = DURATIONS.map((d) => ({
+  value: String(d.hours),
+  label: d.label,
+  keywords: d.hours < 24 ? `${d.hours} hour hours h` : `${d.hours / 24} day days d ${d.hours} hours`,
+}));
 const MAX = LIMITS.launchMaxCents / 100;
 
 export function NewRequestForm({
@@ -234,15 +242,7 @@ export function NewRequestForm({
 
         <section>
           <Label htmlFor="zone">Drop-off</Label>
-          <Select id="zone" value={zone} onChange={(e) => setZone(e.target.value)}>
-            {DROPOFF_GROUPS.map((g) => (
-              <optgroup key={g.name} label={g.name}>
-                {g.spots.map((s) => (
-                  <option key={s.name}>{s.name}</option>
-                ))}
-              </optgroup>
-            ))}
-          </Select>
+          <ComboSelect id="zone" value={zone} onChange={setZone} options={ZONE_OPTIONS} placeholder="Search dorms, apartments, campus spots" empty="No drop-off spot by that name" />
           <Input
             className="mt-3"
             value={spot}
@@ -256,14 +256,15 @@ export function NewRequestForm({
         </section>
 
         <section>
-          <Label>Keep it open for</Label>
-          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-            {DURATIONS.map((d) => (
-              <Chip key={d.hours} selected={hours === d.hours} onClick={() => setHours(d.hours)}>
-                {d.label}
-              </Chip>
-            ))}
-          </div>
+          <Label htmlFor="duration">Keep it open for</Label>
+          <ComboSelect
+            id="duration"
+            value={String(hours)}
+            onChange={(v) => setHours(Number(v))}
+            options={DURATION_OPTIONS}
+            placeholder="e.g. 3 hrs, 1 day"
+            empty="Pick from 1 hr up to 6 days"
+          />
           <p className="mt-2 text-xs text-muted">If nobody picks it up by then, it just closes. You don&apos;t owe anything.</p>
         </section>
 

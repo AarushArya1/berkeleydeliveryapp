@@ -1,8 +1,15 @@
 import clsx from "clsx";
 import { Check } from "lucide-react";
-import type { RequestStatus } from "@/lib/types";
+import { clockTime } from "@/lib/format";
+import { deliveredAt } from "@/lib/order-times";
+import type { DartRequest, RequestStatus } from "@/lib/types";
 
-const STEPS = ["Posted", "Claimed", "Bought", "Handoff", "Paid"];
+const STEPS = ["Requested", "Claimed", "Picked up", "Delivered", "Paid"];
+
+/** When each step happened, if it has. */
+function stepTimes(req: DartRequest): (string | null)[] {
+  return [req.created_at, req.claimed_at, req.purchased_at, deliveredAt(req), req.completed_at ?? req.paid_reported_at];
+}
 
 function stepIndex(status: RequestStatus, before: RequestStatus | null): number {
   switch (status) {
@@ -25,8 +32,10 @@ function stepIndex(status: RequestStatus, before: RequestStatus | null): number 
   }
 }
 
-export function Timeline({ status, before }: { status: RequestStatus; before: RequestStatus | null }) {
+export function Timeline({ req }: { req: DartRequest }) {
+  const { status, status_before_dispute: before } = req;
   const current = stepIndex(status, before);
+  const times = stepTimes(req);
   if (current < 0) return null;
   return (
     <ol className="flex items-start">
@@ -49,6 +58,11 @@ export function Timeline({ status, before }: { status: RequestStatus; before: Re
             <span className={clsx("mt-1.5 text-center text-[11px] font-semibold leading-tight", i <= current ? "text-ink" : "text-muted")}>
               {label}
             </span>
+            {i <= current && times[i] ? (
+              <span className="mt-0.5 text-center text-[10px] font-medium tabular-nums leading-tight text-muted" suppressHydrationWarning>
+                {clockTime(times[i]!)}
+              </span>
+            ) : null}
           </li>
         );
       })}

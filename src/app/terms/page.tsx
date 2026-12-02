@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/logo";
+import { BackButton } from "./back-button";
 import { Notice } from "@/components/ui";
 import {
   AUTO_COMPLETE_HOURS,
@@ -83,10 +84,13 @@ export default function TermsPage() {
   return (
     <div className="min-h-dvh bg-white">
       <div className="pt-safe mx-auto max-w-2xl px-5 pb-16">
-        <div className="pt-6">
-          <Link href="/">
-            <Logo size={28} />
-          </Link>
+        <div className="pt-4">
+          <div className="flex items-center justify-between">
+            <BackButton />
+            <Link href="/" aria-label="Dart home">
+              <Logo size={28} />
+            </Link>
+          </div>
         </div>
         <h1 className="mt-8 text-3xl font-extrabold tracking-tight">Terms of Service</h1>
         <Notice tone="warn" className="mt-4">

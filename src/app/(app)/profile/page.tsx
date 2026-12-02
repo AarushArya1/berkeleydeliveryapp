@@ -73,7 +73,7 @@ async function Profile() {
 
       <SectionTitle>More</SectionTitle>
       <Card className="divide-y divide-line">
-        <Link href="/terms" className="flex items-center gap-3 p-4 font-semibold">
+        <Link href="/terms?from=/profile" className="flex items-center gap-3 p-4 font-semibold">
           <FileText className="size-5 text-muted" /> Terms of Service <ChevronRight className="ml-auto size-4 text-muted" />
         </Link>
         {profile.is_admin ? (

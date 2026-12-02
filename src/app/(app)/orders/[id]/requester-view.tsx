@@ -52,7 +52,7 @@ export function RequesterView(p: Props) {
       <OrderHeader req={req} />
       {req.status !== "cancelled" && req.status !== "expired" ? (
         <Card className="px-2 py-4">
-          <Timeline status={req.status} before={req.status_before_dispute} />
+          <Timeline req={req} />
         </Card>
       ) : null}
 

@@ -6,6 +6,7 @@ import { ArrowLeft, Lock, MapPin, NotebookPen, Star, Ticket } from "lucide-react
 import { StoreAvatar } from "@/components/order-bits";
 import { Button, Card } from "@/components/ui";
 import { getStore, isGrubhub } from "@/lib/config";
+import { shortDate } from "@/lib/format";
 import type { ActionResult, DartRequest } from "@/lib/types";
 import type { Counterpart } from "./page";
 
@@ -41,6 +42,9 @@ export function OrderHeader({ req }: { req: DartRequest }) {
         <p className="text-lg font-extrabold leading-tight">{store?.name ?? req.store}</p>
         <p className="text-sm text-muted">
           {store?.where} → {req.dropoff_zone}
+        </p>
+        <p className="text-xs text-muted" suppressHydrationWarning>
+          Requested {shortDate(req.created_at)}
         </p>
       </div>
     </div>

@@ -48,7 +48,7 @@ export function RunnerView(p: Props) {
         <DeliveryCountdown deliverBy={req.deliver_by} claimedAt={req.claimed_at} bought={req.status !== "claimed"} />
       ) : null}
       <Card className="px-2 py-4">
-        <Timeline status={req.status} before={req.status_before_dispute} />
+        <Timeline req={req} />
       </Card>
 
       {req.status === "claimed" ? isGrubhub(req.store) ? <PickupStep {...p} /> : <BuyStep {...p} /> : null}
