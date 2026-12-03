@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import clsx from "clsx";
-import { ChevronDown, HandCoins, Lock, Minus, Plus, Ticket } from "lucide-react";
+import { ChevronDown, DoorClosed, HandCoins, Lock, Minus, Plus, Ticket } from "lucide-react";
 import { postRequest } from "@/app/actions";
 import { PriceBreakdown } from "@/components/order-bits";
 import { ComboSelect } from "@/components/combobox";
@@ -247,10 +247,15 @@ export function NewRequestForm({
             className="mt-3"
             value={spot}
             onChange={(e) => setSpot(e.target.value)}
-            placeholder="Building & spot, e.g. Towle Hall front lobby"
+            placeholder="Building & where to meet"
             maxLength={120}
           />
-          <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">
+          <p className="mt-2 px-1 text-xs text-muted">e.g. Towle Hall, Room 515 · Meet at Towle Hall front desk</p>
+          <div className="mt-3 flex gap-2.5 rounded-2xl bg-amber-50 px-3.5 py-3 text-xs leading-relaxed text-amber-900 ring-1 ring-amber-200/70">
+            <DoorClosed className="mt-px size-4 shrink-0" />
+            <p>If you give a room number, your runner will likely leave the order outside your door when you&apos;re not there to take it.</p>
+          </div>
+          <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
             <Lock className="size-3.5" /> Runners only see the area until one claims your order.
           </p>
         </section>
