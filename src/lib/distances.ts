@@ -15,6 +15,7 @@
 //   CVS          2655 Telegraph Ave (at Dwight)
 //   GBC          Golden Bear Cafe, Sproul Plaza
 //   MLK          MLK Student Union, 2495 Bancroft Way (Ladle & Leaf, Monsoon Kitchens)
+//   Gate         Gateway Cafe, Bakar Gateway Building, Hearst Ave & Arch St
 const COLUMN: Record<string, number> = {
   "target-shattuck": 0,
   "trader-joes-shattuck": 1,
@@ -25,33 +26,34 @@ const COLUMN: Record<string, number> = {
   "golden-bear-cafe": 6,
   "ladle-and-leaf": 7,
   "monsoon-kitchens": 7,
+  "gateway-cafe": 8,
 };
 
 // Unit 1/2/3 are measured to the middle of each unit's block of halls
 // (e.g. Unit 2 covers Towle, Wada, Cunningham, Ehrman...).
 const WALK_MILES: Record<string, number[]> = {
-                                 // Target TJ's  Walg Safew BearM  CVS   GBC   MLK
-  "Unit 1":                     [ 0.9,  1.3,  0.3,  1.6,  0.3,  0.6,  0.4,  0.4],
-  "Unit 2":                     [ 1.0,  1.4,  0.4,  1.7,  0.4,  0.5,  0.5,  0.5],
-  "Unit 3":                     [ 0.6,  1.1,  0.1,  1.3,  0.1,  0.5,  0.2,  0.2],
-  "Blackwell Hall":             [ 0.5,  0.9,  0.2,  1.2,  0.1,  0.5,  0.2,  0.2],
-  "Martinez Commons":           [ 0.8,  1.3,  0.2,  1.5,  0.2,  0.4,  0.3,  0.3],
-  "Anchor House":               [ 0.3,  0.4,  0.6,  0.7,  0.6,  1.0,  0.5,  0.5],
-  "Foothill":                   [ 0.9,  1.1,  0.7,  1.1,  0.8,  1.1,  0.6,  0.6],
-  "Stern Hall":                 [ 0.9,  1.2,  0.7,  1.3,  0.8,  1.1,  0.6,  0.6],
-  "Bowles Hall":                [ 1.0,  1.3,  0.6,  1.4,  0.8,  1.1,  0.5,  0.6],
-  "Clark Kerr":                 [ 1.4,  1.8,  0.8,  2.1,  0.9,  0.7,  0.9,  0.9],
-  "Southside apartments":       [ 0.7,  1.2,  0.2,  1.4,  0.1,  0.5,  0.3,  0.3],
-  "Northside apartments":       [ 0.7,  0.9,  0.5,  0.9,  0.6,  1.0,  0.4,  0.5],
-  "Downtown apartments":        [ 0.1,  0.4,  0.6,  0.8,  0.7,  1.1,  0.6,  0.6],
-  "Elmwood / Clark Kerr area":  [ 1.5,  1.9,  0.9,  2.2,  0.9,  0.6,  1.0,  1.0],
-  "Sproul Plaza":               [ 0.6,  0.9,  0.1,  1.2,  0.2,  0.6,  0.1,  0.1],
-  "MLK Student Union":          [ 0.6,  1.0,  0.1,  1.2,  0.2,  0.6,  0.1,  0.1],
-  "Moffitt Library":            [ 0.6,  0.8,  0.4,  1.0,  0.5,  0.8,  0.3,  0.3],
-  "Doe Library":                [ 0.6,  0.8,  0.3,  1.1,  0.5,  0.8,  0.2,  0.3],
-  "Memorial Glade":             [ 0.6,  0.8,  0.4,  1.1,  0.5,  0.8,  0.3,  0.3],
-  "Crossroads":                 [ 0.9,  1.3,  0.3,  1.5,  0.2,  0.5,  0.3,  0.3],
-  "Cafe 3":                     [ 0.6,  1.0,  0.1,  1.3,  0.1,  0.5,  0.2,  0.2],
+                                 // Target TJ's  Walg Safew BearM  CVS   GBC   MLK  Gate
+  "Unit 1":                     [ 0.9,  1.3,  0.3,  1.6,  0.3,  0.6,  0.4,  0.4,  0.8],
+  "Unit 2":                     [ 1.0,  1.4,  0.4,  1.7,  0.4,  0.5,  0.5,  0.5,  0.9],
+  "Unit 3":                     [ 0.6,  1.1,  0.1,  1.3,  0.1,  0.5,  0.2,  0.2,  0.6],
+  "Blackwell Hall":             [ 0.5,  0.9,  0.2,  1.2,  0.1,  0.5,  0.2,  0.2,  0.5],
+  "Martinez Commons":           [ 0.8,  1.3,  0.2,  1.5,  0.2,  0.4,  0.3,  0.3,  0.8],
+  "Anchor House":               [ 0.3,  0.4,  0.6,  0.7,  0.6,  1.0,  0.5,  0.5,  0.2],
+  "Foothill":                   [ 0.9,  1.1,  0.7,  1.1,  0.8,  1.1,  0.6,  0.6,  0.5],
+  "Stern Hall":                 [ 0.9,  1.2,  0.7,  1.3,  0.8,  1.1,  0.6,  0.6,  0.6],
+  "Bowles Hall":                [ 1.0,  1.3,  0.6,  1.4,  0.8,  1.1,  0.5,  0.6,  0.7],
+  "Clark Kerr":                 [ 1.4,  1.8,  0.8,  2.1,  0.9,  0.7,  0.9,  0.9,  1.3],
+  "Southside apartments":       [ 0.7,  1.2,  0.2,  1.4,  0.1,  0.5,  0.3,  0.3,  0.7],
+  "Northside apartments":       [ 0.7,  0.9,  0.5,  0.9,  0.6,  1.0,  0.4,  0.5,  0.3],
+  "Downtown apartments":        [ 0.1,  0.4,  0.6,  0.8,  0.7,  1.1,  0.6,  0.6,  0.5],
+  "Elmwood / Clark Kerr area":  [ 1.5,  1.9,  0.9,  2.2,  0.9,  0.6,  1.0,  1.0,  1.5],
+  "Sproul Plaza":               [ 0.6,  0.9,  0.1,  1.2,  0.2,  0.6,  0.1,  0.1,  0.5],
+  "MLK Student Union":          [ 0.6,  1.0,  0.1,  1.2,  0.2,  0.6,  0.1,  0.1,  0.5],
+  "Moffitt Library":            [ 0.6,  0.8,  0.4,  1.0,  0.5,  0.8,  0.3,  0.3,  0.3],
+  "Doe Library":                [ 0.6,  0.8,  0.3,  1.1,  0.5,  0.8,  0.2,  0.3,  0.3],
+  "Memorial Glade":             [ 0.6,  0.8,  0.4,  1.1,  0.5,  0.8,  0.3,  0.3,  0.3],
+  "Crossroads":                 [ 0.9,  1.3,  0.3,  1.5,  0.2,  0.5,  0.3,  0.3,  0.8],
+  "Cafe 3":                     [ 0.6,  1.0,  0.1,  1.3,  0.1,  0.5,  0.2,  0.2,  0.6],
 };
 
 /** Walking miles from the store to the drop-off spot, or null if the pair isn't in the table. */

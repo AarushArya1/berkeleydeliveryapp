@@ -56,6 +56,8 @@ export const STORES: Store[] = [
   { id: "golden-bear-cafe", name: "Golden Bear Cafe", where: "Sproul Plaza", grubhub: true },
   { id: "ladle-and-leaf", name: "Ladle & Leaf", where: "MLK Student Union", grubhub: true },
   { id: "monsoon-kitchens", name: "Monsoon Kitchens", where: "MLK Student Union", grubhub: true },
+  // In the Bakar Gateway Building (College of Computing, Data Science, and Society), Hearst Ave & Arch St.
+  { id: "gateway-cafe", name: "Gateway Cafe", where: "Hearst & Arch", grubhub: true },
 ];
 
 /** Stores the runner shops at with their own money. */

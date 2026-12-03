@@ -372,6 +372,17 @@ async function main() {
   await flushAfter();
   check("Grubhub order completed", (await getReq(id3)).status === "completed");
 
+  const gw = must(await orders.createRequest(requester.id, { ...gh, store: "gateway-cafe", items: `E2E Gateway ${RUN_ID}\n1 × Sandwich`, grubhubCode: "G7X" }), "a Gateway Cafe Grubhub order can be posted");
+  const gwId = (gw as { data: { id: string } }).data.id;
+  created.requests.push(gwId);
+  const gwReq = await getReq(gwId);
+  check("it's prepaid with a distance-based fee", gwReq.max_price_cents === 0 && gwReq.distance_miles === 0.8 && gwReq.runner_fee_cents > 0, gwReq.distance_miles);
+  must(await orders.cancelRequest(requester.id, gwId), "and cancelled");
+  if (BASE_URL) {
+    const nf = await page(requester, "/wishlist/new");
+    check("the request form offers Gateway Cafe under campus dining", nf.status === 200 && nf.html.includes("Gateway Cafe"), nf.status);
+  }
+
   await floorBattle(requester, runner, input);
 }
 
