@@ -182,7 +182,8 @@ export function findRestricted(text: string): string | null {
 // ---------------------------------------------------------------------------
 
 export type BattleFloor = { id: string; label: string; short: string };
-export type BattleBuilding = { id: string; name: string; floors: BattleFloor[] };
+/** `dorm`: the "Where you live" answer people in this building should have (the dashboard flags anyone else). */
+export type BattleBuilding = { id: string; name: string; dorm?: string; floors: BattleFloor[] };
 
 export const FLOOR_BATTLE = {
   name: "Floor Battle",
@@ -194,10 +195,13 @@ export const FLOOR_BATTLE = {
   endsAt: null as string | null,
   // The same two people only score together on this many orders, so friends can't farm points.
   maxScoringOrdersPerPair: 3,
+  // Invites only score this many times per person, so recruiting can't replace actually ordering and running.
+  maxScoringInvites: 2,
   buildings: [
     {
       id: "towle",
       name: "Towle Hall",
+      dorm: "Unit 2",
       floors: [
         { id: "towle-g", label: "Ground", short: "G" },
         ...[1, 2, 3, 4, 5, 6].map((n) => ({ id: `towle-${n}`, label: `Floor ${n}`, short: String(n) })),
@@ -215,6 +219,9 @@ export const BATTLE_POINTS = {
   referral: 100,
 } as const;
 export type BattlePointKind = keyof typeof BATTLE_POINTS;
+
+/** Stored in profiles.battle_floor when the Dart team takes someone out: they can't rejoin. */
+export const BATTLE_REMOVED = "removed";
 
 export function battleFloor(id: string | null | undefined) {
   if (!id) return null;

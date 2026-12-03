@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { LogoMark } from "@/components/logo";
 import { getViewer, isOnboarded } from "@/lib/auth";
 import { formatZelle, hasPayAccount } from "@/lib/pay";
-import { floorMembers } from "@/lib/battle";
+import { floorMembers, usableInviteCode } from "@/lib/battle";
 import { OnboardingFlow } from "./flow";
 
 export default function OnboardingPage() {
@@ -30,7 +30,7 @@ async function Onboarding() {
   return (
     <OnboardingFlow
       email={profile.email}
-      battle={askBattle ? { members: await floorMembers(), inviteCode: profile.referred_by ? "" : ((await cookies()).get("dart_ref")?.value ?? "") } : null}
+      battle={askBattle ? { members: await floorMembers(), inviteCode: profile.referred_by ? "" : await usableInviteCode(profile.id, (await cookies()).get("dart_ref")?.value) } : null}
       initial={{
         fullName: profile.full_name ?? "",
         dorm: profile.dorm ?? "",

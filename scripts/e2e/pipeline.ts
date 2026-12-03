@@ -419,10 +419,13 @@ async function floorBattle(requester: TestUser, runner: TestUser, input: OrderIn
   // A user who signed up before the battle sees the banner; a new one gets the question at sign-up.
   if (BASE_URL) {
     const w = await page(requester, "/wishlist");
-    check("home list shows the Floor Battle banner to someone who hasn't answered", w.status === 200 && w.html.includes("Floor Battle is live"), w.status);
+    check("home list shows the Floor Battle banner to someone who hasn't answered", w.status === 200 && w.html.includes("Floor Battle · Towle Hall"), w.status);
     const lb = await page(requester, "/battle");
-    check("Leaderboard tab loads for a non-member with the floor picker", lb.status === 200 && lb.html.includes("Rep your floor") && lb.html.includes("Pick your floor") && lb.html.includes("Towle Hall"), lb.status);
-    check("the bottom bar has a Leaderboard tab", lb.html.includes('href="/battle"') && lb.html.includes("Leaderboard"));
+    check("Leaderboard is locked for someone not on a floor, pointing to Profile", lb.status === 200 && lb.html.includes("Leaderboard is locked") && lb.html.includes('href="/profile#floor-battle"') && !lb.html.includes("Ground"), lb.status);
+    check("the tab is there but shows as locked", lb.html.includes('aria-label="Leaderboard (locked)"'));
+    const pf = await page(requester, "/profile");
+    check("Profile asks if you're on a competing floor", pf.status === 200 && pf.html.includes('id="floor-battle"') && pf.html.includes("Are you on a competing floor?"), pf.status);
+    check("the home banner links to that Profile setting", w.html.includes('href="/profile#floor-battle"'));
   }
 
   // Joining
@@ -430,7 +433,7 @@ async function floorBattle(requester: TestUser, runner: TestUser, input: OrderIn
   must(await battle.joinBattle(requester.id, "towle-3"), "requester joined Towle Floor 3");
   check("joining the same floor again is a no-op", (await battle.joinBattle(requester.id, "towle-3")).ok);
   const switched = await battle.joinBattle(requester.id, "towle-4");
-  check("switching floors is refused (locked in)", !switched.ok && /locked in/.test(switched.error ?? ""), switched);
+  check("switching floors is refused (locked)", !switched.ok && /locked/.test(switched.error ?? ""), switched);
   must(await battle.joinBattle(runner.id, "towle-5"), "runner joined Towle Floor 5");
   let after = await floorScores();
   check(`joining scores +${BATTLE_POINTS.registration} for each floor`, delta(after, "towle-3") === BATTLE_POINTS.registration && delta(after, "towle-5") === BATTLE_POINTS.registration, [delta(after, "towle-3"), delta(after, "towle-5")]);
@@ -457,7 +460,11 @@ async function floorBattle(requester: TestUser, runner: TestUser, input: OrderIn
   check("your own invite code is rejected", !(await battle.joinBattle(friend.id, null, fp!.ref_code)).ok);
   if (BASE_URL) {
     const ob = await page(friend, "/onboarding");
-    check("sign-up asks about the Floor Battle", ob.status === 200 && ob.html.includes("Rep your floor") && ob.html.includes("Got an invite code"), ob.status);
+    check("sign-up asks about the Floor Battle, with the prize", ob.status === 200 && ob.html.includes("Which floor are you on?") && ob.html.includes("Got an invite code") && ob.html.includes("pizza party"), ob.status);
+    const withCookie = async (ref: string) => (await fetch(`${BASE_URL}/onboarding`, { headers: { cookie: `${friend.cookie}; dart_ref=${ref}` }, redirect: "manual" })).text();
+    check("an invite link's code is pre-filled at sign-up", (await withCookie(refCode)).includes(`value="${refCode}"`));
+    check("a made-up code from a link isn't pre-filled", !(await withCookie("QQQQQQ")).includes('value="QQQQQQ"'));
+    check("your own code from a link isn't pre-filled", !(await withCookie(fp!.ref_code)).includes(`value="${fp!.ref_code}"`));
   }
   must(await battle.joinBattle(friend.id, null, refCode.toLowerCase()), "friend said they're not in Towle, with the invite code");
   const { data: fr } = await db.from("profiles").select("referred_by, battle_answered_at, battle_floor").eq("id", friend.id).single();
@@ -492,12 +499,16 @@ async function floorBattle(requester: TestUser, runner: TestUser, input: OrderIn
     [delta(after, "towle-3"), delta(after, "towle-5")]);
   if (BASE_URL) {
     const lb = await page(requester, "/battle");
-    check("Leaderboard shows your floor, rank and invite code", lb.status === 200 && lb.html.includes("Towle Hall Floor 3") && lb.html.includes(refCode) && lb.html.includes("Your floor"), lb.status);
+    check("Leaderboard shows your floor and invite code", lb.status === 200 && lb.html.includes("Towle Hall Floor 3") && lb.html.includes(refCode) && lb.html.includes("Invite a friend"), lb.status);
     check("the live feed shows the new points by floor, without names", lb.html.includes("First order") && !lb.html.includes("E2E Requester"));
     const pr = await page(requester, "/profile");
     check("Profile shows the Floor Battle floor", pr.status === 200 && pr.html.includes("Towle Hall Floor 3"), pr.status);
     const w = await page(requester, "/wishlist");
-    check("the home banner is gone once you've joined", w.status === 200 && !w.html.includes("Floor Battle is live"), w.status);
+    check("the home banner is gone once you've joined", w.status === 200 && !w.html.includes("Floor Battle · Towle Hall"), w.status);
+    check("and the Leaderboard tab unlocks", w.html.includes(">Leaderboard<") && !w.html.includes('aria-label="Leaderboard (locked)"'));
+    check("the prize is on the board in large text", lb.html.includes("The top floor wins a pizza party"));
+    const fw = await page(friend, "/wishlist");
+    check("someone who said they're not in Towle has the tab, locked", fw.status === 200 && fw.html.includes('aria-label="Leaderboard (locked)"'), fw.status);
   }
 
   // Farming cap
@@ -506,15 +517,66 @@ async function floorBattle(requester: TestUser, runner: TestUser, input: OrderIn
   await completeOrder(requester, runner, input, "requester -> runner #3");
   const mid = await floorScores();
   const capped = await completeOrder(requester, runner, input, "requester -> runner #4");
-  const end = await floorScores();
-  check(`order #${FLOOR_BATTLE.maxScoringOrdersPerPair + 1} between the same two scores nothing`, end.get("towle-3") === mid.get("towle-3") && end.get("towle-5") === mid.get("towle-5"), [mid.get("towle-3"), end.get("towle-3")]);
+  const capEnd = await floorScores();
+  check(`order #${FLOOR_BATTLE.maxScoringOrdersPerPair + 1} between the same two scores nothing`, capEnd.get("towle-3") === mid.get("towle-3") && capEnd.get("towle-5") === mid.get("towle-5"), [mid.get("towle-3"), capEnd.get("towle-3")]);
   check("and has no awards", ((await db.from("battle_points").select("id").eq("request_id", capped)).data ?? []).length === 0);
+
+  // Invite cap
+  section("9e. Invites only score twice per person");
+  const extraFriends: TestUser[] = [];
+  for (const tag of ["friend2", "friend3"]) {
+    const f = await makeUser("runner", tag);
+    await db.from("profiles").update({ tos_accepted_at: null }).eq("id", f.id);
+    must(await battle.joinBattle(f.id, null, refCode), `${tag} signed up with the same invite code`);
+    await db.from("profiles").update({ tos_accepted_at: new Date().toISOString() }).eq("id", f.id);
+    extraFriends.push(f);
+  }
+  const preInvites = await floorScores();
+  await completeOrder(extraFriends[0], runner, input, "friend2 -> runner");
+  check("the 2nd invite scores", (await battle.scoredInvites(requester.id)) === 2);
+  const third = await completeOrder(extraFriends[1], runner, input, "friend3 -> runner");
+  check(`the 3rd doesn't (max ${FLOOR_BATTLE.maxScoringInvites})`, (await battle.scoredInvites(requester.id)) === 2 && ((await db.from("battle_points").select("id").eq("request_id", third).eq("kind", "referral")).data ?? []).length === 0);
+  const postInvites = await floorScores();
+  check("Floor 3 got exactly one more invite's points", (postInvites.get("towle-3") ?? 0) - (preInvites.get("towle-3") ?? 0) === BATTLE_POINTS.referral, [preInvites.get("towle-3"), postInvites.get("towle-3")]);
+  if (BASE_URL) {
+    const lb = await page(requester, "/battle");
+    check("the invite card says both invites are used", lb.html.includes("used both invites"));
+  }
+
+  // Two orders finishing at the same moment
+  section("9f. Two orders scoring at once still give one 'first' bonus");
+  const racer = await makeUser("requester", "racer");
+  const r1 = await completeOrder(racer, extraFriends[0], input, "racer #1");
+  const r2 = await completeOrder(racer, extraFriends[1], input, "racer #2");
+  must(await battle.joinBattle(racer.id, "towle-1"), "racer joined Floor 1 after those orders");
+  await Promise.all([battle.awardForCompletedOrder(await getReq(r1)), battle.awardForCompletedOrder(await getReq(r2))]);
+  const racerAwards = (await awardsFor(racer.id)).filter((a) => !a.voided_at && a.kind !== "registration");
+  check("exactly one first order and one repeat", racerAwards.map((a) => a.kind).sort().join() === "first_order,repeat_order", racerAwards.map((a) => a.kind));
+  check("worth 150 together", racerAwards.reduce((t, a) => t + a.points, 0) === BATTLE_POINTS.first_order + BATTLE_POINTS.repeat_order);
+
+  // Who can't join, and half-finished sign-ups
+  section("9g. Banned users and unfinished sign-ups");
+  await db.from("profiles").update({ status: "banned" }).eq("id", extraFriends[1].id);
+  check("a banned user can't join", !(await battle.joinBattle(extraFriends[1].id, "towle-2")).ok);
+  await db.from("profiles").update({ status: "active" }).eq("id", extraFriends[1].id);
+  const membersBefore = (await battle.floorMembers())["towle-2"] ?? 0;
+  await db.from("profiles").update({ tos_accepted_at: null }).eq("id", extraFriends[1].id);
+  must(await battle.joinBattle(extraFriends[1].id, "towle-2"), "someone mid-sign-up picks Floor 2");
+  check("they don't count as joined until sign-up is finished", ((await battle.floorMembers())["towle-2"] ?? 0) === membersBefore);
+  check("and get no join points yet", (await awardsFor(extraFriends[1].id)).length === 0);
+  await db.from("profiles").update({ tos_accepted_at: new Date().toISOString() }).eq("id", extraFriends[1].id);
+  check("finishing sign-up gives the join points", await battle.awardRegistration(extraFriends[1].id));
+  check("and counts them on the floor", ((await battle.floorMembers())["towle-2"] ?? 0) === membersBefore + 1);
+  const lateCode = await battle.joinBattle(racer.id, "towle-1", fp!.ref_code);
+  const { data: racerRef } = await db.from("profiles").select("referred_by").eq("id", racer.id).single();
+  check("an invite code is ignored once sign-up is finished", lateCode.ok && racerRef?.referred_by == null, racerRef);
 
   // Refund takes points back
   section("9d. Refunds and the Dart team");
+  const end = await floorScores();
   const boss = await makeUser("runner", "admin");
   await db.from("profiles").update({ is_admin: true }).eq("id", boss.id);
-  must(await orders.openDispute(requester.id, o2, "Wrong item", "e2e"), "requester reported order #1");
+  must(await orders.openDispute(requester.id, o2, "Wrong or missing items", "e2e"), "requester reported order #1");
   const { data: d } = await db.from("disputes").select("id").eq("request_id", o2).eq("status", "open").single();
   must(await orders.resolveDispute(boss.id, d!.id, { outcome: "cancel", banRequester: false, suspendRunner: false, note: "e2e refund" }), "admin refunded it");
   const voided = (await db.from("battle_points").select("voided_at").eq("request_id", o2)).data ?? [];
@@ -530,6 +592,18 @@ async function floorBattle(requester: TestUser, runner: TestUser, input: OrderIn
   must(await battle.setBattleFloor(boss.id, runner.id, null), "admin removed the runner from the battle");
   const removed = await floorScores();
   check("removing someone voids all their points", delta(removed, "towle-6") === 0 && (await battle.myBattlePoints(runner.id)).total === 0, delta(removed, "towle-6"));
+  const rejoin = await battle.joinBattle(runner.id, "towle-4");
+  check("a removed person can't just pick a floor again", !rejoin.ok && /took you out/.test(rejoin.error ?? ""), rejoin);
+  const { data: rp2 } = await db.from("profiles").select("battle_floor").eq("id", runner.id).single();
+  const removedOrder = await completeOrder(requester, runner, input, "after removal");
+  check("and their later deliveries don't score", ((await db.from("battle_points").select("id").eq("request_id", removedOrder).eq("user_id", runner.id)).data ?? []).length === 0, rp2);
+  if (BASE_URL) {
+    const lr = await page(runner, "/battle");
+    check("their Leaderboard is locked and says they were taken out", lr.status === 200 && lr.html.includes("Leaderboard is locked") && lr.html.includes("took you out") && !lr.html.includes("Set my floor"), lr.status);
+    check("and the tab is locked again", lr.html.includes('aria-label="Leaderboard (locked)"'));
+    const rpf = await page(runner, "/profile");
+    check("Profile doesn't offer them a floor", rpf.html.includes("took you out") && !rpf.html.includes("Are you on a competing floor?"));
+  }
   if (BASE_URL) {
     const a = await page(boss, "/admin");
     check("team dashboard shows the Floor Battle section", a.status === 200 && a.html.includes("Floor Battle") && a.html.includes("Remove from battle"), a.status);

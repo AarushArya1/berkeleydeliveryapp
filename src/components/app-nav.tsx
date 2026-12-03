@@ -4,7 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useClientValue } from "@/lib/use-client-value";
-import { ListChecks, Plus, Search, ShoppingBag, Trophy, UserRound } from "lucide-react";
+import { ListChecks, Lock, Plus, Search, ShoppingBag, Trophy, UserRound } from "lucide-react";
 import { Logo } from "./logo";
 
 type Mode = "requester" | "runner";
@@ -57,10 +57,11 @@ export function TopBar() {
   );
 }
 
-export function BottomNav() {
+/** `leaderboardLocked`: not on a Floor Battle floor, so the Leaderboard tab shows a lock. */
+export function BottomNav({ leaderboardLocked = false }: { leaderboardLocked?: boolean }) {
   const path = usePathname();
   const mode = useMode();
-  const leaderboard = { href: "/battle", label: "Leaderboard", icon: Trophy, match: (p: string) => p.startsWith("/battle") };
+  const leaderboard = { href: "/battle", label: "Leaderboard", icon: Trophy, match: (p: string) => p.startsWith("/battle"), locked: leaderboardLocked };
   const tabs =
     mode === "runner"
       ? [
@@ -93,8 +94,20 @@ export function BottomNav() {
             );
           }
           return (
-            <Link key={t.href} href={t.href} className="flex flex-col items-center gap-0.5 py-1.5">
-              <Icon className={clsx("size-6", active ? "text-action" : "text-muted")} strokeWidth={active ? 2.5 : 2} />
+            <Link
+              key={t.href}
+              href={t.href}
+              aria-label={"locked" in t && t.locked ? `${t.label} (locked)` : undefined}
+              className="flex flex-col items-center gap-0.5 py-1.5"
+            >
+              <span className="relative">
+                <Icon className={clsx("size-6", active ? "text-action" : "text-muted", "locked" in t && t.locked && !active && "opacity-60")} strokeWidth={active ? 2.5 : 2} />
+                {"locked" in t && t.locked ? (
+                  <span className="absolute -bottom-1 -right-1.5 flex size-3.5 items-center justify-center rounded-full bg-ink text-white ring-2 ring-white">
+                    <Lock className="size-2" strokeWidth={3} />
+                  </span>
+                ) : null}
+              </span>
               <span className={clsx("text-[11px] font-bold", active ? "text-action" : "text-muted")}>{t.label}</span>
             </Link>
           );

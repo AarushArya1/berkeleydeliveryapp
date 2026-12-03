@@ -1,6 +1,6 @@
 import "server-only";
 import { admin } from "./supabase/admin";
-import { BATTLE_POINTS, FLOOR_BATTLE, battleFloor, battlePhase, type BattlePointKind } from "./config";
+import { BATTLE_POINTS, BATTLE_REMOVED, FLOOR_BATTLE, battleFloor, battlePhase, type BattlePointKind } from "./config";
 import type { ActionResult, BattlePoint, DartRequest, Profile } from "./types";
 
 // Floor Battle scoring. Server-only and idempotent:
@@ -46,6 +46,51 @@ async function hasEarned(userId: string, kinds: BattlePointKind[]) {
   return Boolean(data?.length);
 }
 
+/** A floor id that can still score (not empty, not "removed", still in the config). */
+function scoringFloor(id: string | null | undefined) {
+  return battleFloor(id) ? id! : null;
+}
+
+/**
+ * Two awards racing (two orders completing at the same moment) could both
+ * count as someone's "first", or push their invites past the cap. Run after
+ * every award: keeps the earliest ones and fixes the rest, so the result is the
+ * same whichever request finished last.
+ */
+async function reconcile(userId: string) {
+  const db = admin();
+  const { data } = await db
+    .from("battle_points")
+    .select("id, kind")
+    .eq("user_id", userId)
+    .in("kind", ["first_order", "first_delivery", "referral"])
+    .is("voided_at", null)
+    .order("created_at")
+    .order("id");
+  const rows = data ?? [];
+  for (const [first, repeat] of [
+    ["first_order", "repeat_order"],
+    ["first_delivery", "repeat_delivery"],
+  ] as const) {
+    for (const extra of rows.filter((r) => r.kind === first).slice(1)) {
+      await db.from("battle_points").update({ kind: repeat, points: BATTLE_POINTS[repeat] }).eq("id", extra.id);
+    }
+  }
+  const extraInvites = rows.filter((r) => r.kind === "referral").slice(FLOOR_BATTLE.maxScoringInvites);
+  if (extraInvites.length) {
+    await db
+      .from("battle_points")
+      .update({ voided_at: new Date().toISOString(), void_reason: `Over the ${FLOOR_BATTLE.maxScoringInvites}-invite limit` })
+      .in("id", extraInvites.map((r) => r.id));
+  }
+}
+
+/** How many of this person's invites have scored (counts toward the cap). */
+export async function scoredInvites(userId: string) {
+  const { count } = await admin().from("battle_points").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("kind", "referral").is("voided_at", null);
+  return count ?? 0;
+}
+
 // ---------------------------------------------------------------------------
 // Joining
 // ---------------------------------------------------------------------------
@@ -59,6 +104,7 @@ export async function joinBattle(userId: string, floorId: string | null, refCode
   const db = admin();
   const { data: p } = await db.from("profiles").select("*").eq("id", userId).single<Profile>();
   if (!p) return fail("Account not found");
+  if (p.status === "banned") return fail("Your account is banned");
   const now = new Date().toISOString();
 
   const code = normalizeRefCode(refCode);
@@ -76,8 +122,9 @@ export async function joinBattle(userId: string, floorId: string | null, refCode
 
   const floor = battleFloor(floorId);
   if (!floor) return fail("Pick your floor");
+  if (p.battle_floor === BATTLE_REMOVED) return fail(`The Dart team took you out of the ${FLOOR_BATTLE.name}. Contact them if that's a mistake.`);
   if (p.battle_floor) {
-    return p.battle_floor === floorId ? { ok: true } : fail(`You're already repping ${battleFloor(p.battle_floor)?.name ?? "a floor"}. Floors are locked in for the battle.`);
+    return p.battle_floor === floorId ? { ok: true } : fail(`You're already on ${battleFloor(p.battle_floor)?.name ?? "a floor"}. Floors are locked for the whole battle.`);
   }
   if (battlePhase() === "over") return fail(`The ${FLOOR_BATTLE.name} is over`);
 
@@ -96,8 +143,9 @@ export async function joinBattle(userId: string, floorId: string | null, refCode
 /** +10 for a verified (finished) sign-up, once, when the person is in the battle. */
 export async function awardRegistration(userId: string) {
   const { data: p } = await admin().from("profiles").select("battle_floor, tos_accepted_at, status").eq("id", userId).maybeSingle();
-  if (!p?.battle_floor || !p.tos_accepted_at || p.status === "banned" || battlePhase() === "over") return false;
-  return award({ key: `join:${userId}`, user_id: userId, floor: p.battle_floor, kind: "registration" });
+  const floor = scoringFloor(p?.battle_floor);
+  if (!p || !floor || !p.tos_accepted_at || p.status === "banned" || battlePhase() === "over") return false;
+  return award({ key: `join:${userId}`, user_id: userId, floor, kind: "registration" });
 }
 
 // ---------------------------------------------------------------------------
@@ -129,16 +177,21 @@ export async function awardForCompletedOrder(req: DartRequest) {
   const requester = byId.get(req.requester_id);
   const runner = byId.get(runnerId);
 
-  if (requester?.battle_floor && requester.status !== "banned") {
+  const requesterFloor = requester?.status !== "banned" ? scoringFloor(requester?.battle_floor) : null;
+  if (requester && requesterFloor) {
     const first = !(await hasEarned(requester.id, ORDER_KINDS));
-    await award({ key: `order:${req.id}`, user_id: requester.id, floor: requester.battle_floor, kind: first ? "first_order" : "repeat_order", request_id: req.id });
+    await award({ key: `order:${req.id}`, user_id: requester.id, floor: requesterFloor, kind: first ? "first_order" : "repeat_order", request_id: req.id });
+    await reconcile(requester.id);
   }
-  if (runner?.battle_floor && runner.status !== "banned") {
+  const runnerFloor = runner?.status !== "banned" ? scoringFloor(runner?.battle_floor) : null;
+  if (runner && runnerFloor) {
     const first = !(await hasEarned(runner.id, DELIVERY_KINDS));
-    await award({ key: `delivery:${req.id}`, user_id: runner.id, floor: runner.battle_floor, kind: first ? "first_delivery" : "repeat_delivery", request_id: req.id });
+    await award({ key: `delivery:${req.id}`, user_id: runner.id, floor: runnerFloor, kind: first ? "first_delivery" : "repeat_delivery", request_id: req.id });
+    await reconcile(runner.id);
   }
 
-  // Referrals: once per invited person, and not for an order with the inviter themselves.
+  // Invites: once per invited person, up to the cap per inviter, and not for an
+  // order with the inviter themselves.
   for (const [person, other] of [
     [requester, runnerId],
     [runner, req.requester_id],
@@ -146,8 +199,10 @@ export async function awardForCompletedOrder(req: DartRequest) {
     const inviterId = person?.referred_by;
     if (!person || !inviterId || inviterId === other) continue;
     const { data: inviter } = await db.from("profiles").select("battle_floor, status").eq("id", inviterId).maybeSingle();
-    if (!inviter?.battle_floor || inviter.status === "banned") continue;
-    await award({ key: `referral:${person.id}`, user_id: inviterId, floor: inviter.battle_floor, kind: "referral", request_id: req.id, referred_user_id: person.id });
+    const inviterFloor = inviter && inviter.status !== "banned" ? scoringFloor(inviter.battle_floor) : null;
+    if (!inviterFloor || (await scoredInvites(inviterId)) >= FLOOR_BATTLE.maxScoringInvites) continue;
+    await award({ key: `referral:${person.id}`, user_id: inviterId, floor: inviterFloor, kind: "referral", request_id: req.id, referred_user_id: person.id });
+    await reconcile(inviterId);
   }
 }
 
@@ -220,7 +275,8 @@ export async function setBattleFloor(adminId: string, userId: string, floorId: s
   if (!a?.is_admin) return fail("Admins only");
   if (floorId == null) {
     await db.from("battle_points").update({ voided_at: new Date().toISOString(), void_reason: "Removed from the battle by the Dart team" }).eq("user_id", userId).is("voided_at", null);
-    await db.from("profiles").update({ battle_floor: null }).eq("id", userId);
+    // Marked, not cleared, so they can't just pick a floor again.
+    await db.from("profiles").update({ battle_floor: BATTLE_REMOVED, battle_answered_at: new Date().toISOString() }).eq("id", userId);
     return { ok: true };
   }
   if (!battleFloor(floorId)) return fail("Unknown floor");
@@ -231,8 +287,17 @@ export async function setBattleFloor(adminId: string, userId: string, floorId: s
 
 /** How many people rep each floor (shown on the floor picker). */
 export async function floorMembers(): Promise<Record<string, number>> {
-  const { data } = await admin().from("profiles").select("battle_floor").not("battle_floor", "is", null).neq("status", "banned");
+  // Only people who finished signing up (picking a floor and quitting halfway doesn't count).
+  const { data } = await admin().from("profiles").select("battle_floor").not("battle_floor", "is", null).not("tos_accepted_at", "is", null).neq("status", "banned");
   const out: Record<string, number> = {};
-  for (const m of data ?? []) out[m.battle_floor] = (out[m.battle_floor] ?? 0) + 1;
+  for (const m of data ?? []) if (battleFloor(m.battle_floor)) out[m.battle_floor] = (out[m.battle_floor] ?? 0) + 1;
   return out;
+}
+
+/** An invite code from a link, if it's a real code that isn't this person's own (for pre-filling sign-up). */
+export async function usableInviteCode(userId: string, raw: string | undefined) {
+  const code = normalizeRefCode(raw ?? "");
+  if (!code) return "";
+  const { data } = await admin().from("profiles").select("id").eq("ref_code", code).maybeSingle();
+  return data && data.id !== userId ? code : "";
 }

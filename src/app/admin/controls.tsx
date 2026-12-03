@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { resolveDispute, runMaintenanceNow, setBattleFloor, setUserStatus } from "@/app/actions";
-import { FLOOR_BATTLE } from "@/lib/config";
+import { BATTLE_REMOVED, FLOOR_BATTLE } from "@/lib/config";
 import { Button, Checkbox, ErrorText, Input, Select } from "@/components/ui";
 
 export function DisputeResolver({ disputeId, unpaid }: { disputeId: string; unpaid: boolean }) {
@@ -83,7 +83,13 @@ export function BattleFloorControl({ userId, floor }: { userId: string; floor: s
           </option>
         )),
       )}
-      <option value="">Remove from battle</option>
+      {floor === BATTLE_REMOVED ? (
+        <option value={BATTLE_REMOVED} disabled>
+          Removed
+        </option>
+      ) : (
+        <option value="">Remove from battle</option>
+      )}
     </Select>
   );
 }

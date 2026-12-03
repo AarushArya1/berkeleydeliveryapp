@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
-import { Check, ChevronRight, Copy, Flame, Lock, Pizza, Share2, Sparkles, X } from "lucide-react";
+import { Check, ChevronRight, Copy, Flame, Lock, Pizza, Share2, X } from "lucide-react";
+import { Button, Card, ErrorText } from "@/components/ui";
 import { joinFloorBattle } from "@/app/actions";
 import { BATTLE_POINTS, FLOOR_BATTLE, battleFloor } from "@/lib/config";
 
@@ -69,20 +70,9 @@ export function FloorPicker({
   return (
     <ArenaCard>
       <div className="px-5 pb-5 pt-5">
-        <div className="flex items-center justify-between">
-          <LiveBadge label={FLOOR_BATTLE.name} />
-          <span className="flex items-center gap-1 text-xs font-bold text-lime-200">
-            <Pizza className="size-4" /> Top floor wins a {FLOOR_BATTLE.prize}
-          </span>
-        </div>
-        <h2 className="mt-4 text-[2rem] font-black leading-[1.05] tracking-tight">
-          Rep your floor.
-          <br />
-          <span className="text-lime-300">Take the crown.</span>
-        </h2>
-        <p className="mt-2 text-[15px] leading-relaxed text-white/70">
-          Every order and delivery scores points for your floor. Pick yours to get in.
-        </p>
+        <LiveBadge label={FLOOR_BATTLE.name} />
+        <h2 className="mt-3 text-[1.75rem] font-black leading-tight tracking-tight">Which floor are you on?</h2>
+        <p className="mt-1 text-[15px] text-white/70">Your orders and deliveries earn points for your floor.</p>
         {children ? <div className="mt-4">{children}</div> : null}
 
         {buildings.length > 1 ? (
@@ -132,10 +122,8 @@ export function FloorPicker({
                         <Check className="size-4" strokeWidth={3} /> Your floor
                       </span>
                     ) : n ? (
-                      `${n} repping`
-                    ) : (
-                      "Be the first"
-                    )}
+                      `${n} joined`
+                    ) : null}
                   </span>
                 </button>
               );
@@ -143,20 +131,11 @@ export function FloorPicker({
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-x-3 gap-y-1 text-xs font-bold text-white/60">
-          <span>
-            <b className="text-lime-300">+{BATTLE_POINTS.registration}</b> for joining
-          </span>
-          <span>
-            <b className="text-lime-300">+{BATTLE_POINTS.first_order}</b> first order
-          </span>
-          <span>
-            <b className="text-lime-300">+{BATTLE_POINTS.first_delivery}</b> first delivery
-          </span>
-          <span>
-            <b className="text-lime-300">+{BATTLE_POINTS.referral}</b> per friend
-          </span>
-        </div>
+        {onboarding ? (
+          <p className="mt-4 flex items-center gap-3 rounded-2xl bg-white/[0.07] px-4 py-3 text-lg font-black leading-snug ring-1 ring-white/10">
+            <Pizza className="size-7 shrink-0 text-lime-300" /> The top floor wins a {FLOOR_BATTLE.prize}.
+          </p>
+        ) : null}
 
         {onboarding ? (
           <div className="mt-5">
@@ -174,7 +153,7 @@ export function FloorPicker({
               maxLength={12}
               className="h-12 w-full rounded-2xl border border-white/15 bg-white/[0.06] px-4 font-bold tracking-[0.2em] text-white outline-none placeholder:font-medium placeholder:tracking-normal placeholder:text-white/35 focus:border-lime-300 focus:ring-4 focus:ring-lime-300/20"
             />
-            <p className="mt-1.5 text-xs text-white/50">Your friend&apos;s floor gets +{BATTLE_POINTS.referral} when you finish your first order or delivery.</p>
+            <p className="mt-1.5 text-xs text-white/50">Your friend&apos;s floor gets points once you finish your first order or delivery.</p>
           </div>
         ) : null}
 
@@ -194,7 +173,7 @@ export function FloorPicker({
           ) : floor ? (
             <Lock className="size-5" strokeWidth={2.6} />
           ) : null}
-          {picked ? `Lock in ${picked.label}` : "Pick your floor"}
+          {picked ? `Join ${picked.label}` : "Pick your floor"}
         </button>
         <button
           type="button"
@@ -204,7 +183,7 @@ export function FloorPicker({
         >
           {buildings.length === 1 ? `I don't live in ${building.name}` : "My building isn't in it"}
         </button>
-        <p className="text-center text-[11px] text-white/40">Your floor is locked in for the whole battle.</p>
+        <p className="text-center text-[11px] text-white/40">You can&apos;t change floors later.</p>
       </div>
     </ArenaCard>
   );
@@ -214,7 +193,7 @@ export function FloorPicker({
 // "You're in" celebration, shown over whatever page comes next.
 // ---------------------------------------------------------------------------
 
-let justJoined: { floorId: string; onboarding: boolean } | null = null;
+let justJoined: { floorId: string; onboarding: boolean; then?: string } | null = null;
 const listeners = new Set<() => void>();
 const subscribe = (f: () => void) => {
   listeners.add(f);
@@ -228,10 +207,14 @@ function celebrateJoin(next: typeof justJoined) {
 const CONFETTI_COLORS = ["#bde76a", "#6b3cf2", "#ffffff", "#84bd25", "#ffd34d", "#a98bff"];
 
 export function JoinCelebration() {
+  const router = useRouter();
   const joined = useSyncExternalStore(subscribe, () => justJoined, () => null);
   const floor = battleFloor(joined?.floorId);
   if (!joined || !floor) return null;
-  const close = () => celebrateJoin(null);
+  const close = () => {
+    if (joined.then) router.push(joined.then);
+    celebrateJoin(null);
+  };
 
   return (
     <div role="dialog" aria-modal="true" aria-label="You joined the Floor Battle" className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-ink/95 px-6 backdrop-blur-sm">
@@ -269,15 +252,15 @@ export function JoinCelebration() {
         </h2>
         <p className="animate-rise mx-auto mt-3 max-w-xs text-white/70 [animation-delay:0.45s]">
           {joined.onboarding
-            ? `Finish signing up and your floor scores its first +${BATTLE_POINTS.registration}. Then every order and delivery counts.`
-            : `+${BATTLE_POINTS.registration} for your floor. Every order and delivery from here counts.`}
+            ? `Your floor gets +${BATTLE_POINTS.registration} when you finish signing up.`
+            : `+${BATTLE_POINTS.registration} for your floor. Your orders and deliveries count from now on.`}
         </p>
         <button
           type="button"
           onClick={close}
           className="animate-rise mt-8 flex h-14 w-full items-center justify-center gap-2 rounded-full bg-lime-300 text-lg font-black text-ink shadow-[0_8px_30px_rgb(189_231_106/0.4)] [animation-delay:0.55s] active:scale-[0.98]"
         >
-          <Flame className="size-5" /> Let&apos;s go
+          Continue
         </button>
       </div>
     </div>
@@ -361,9 +344,10 @@ export function LiveRefresh({ seconds = 15 }: { seconds?: number }) {
   return null;
 }
 
-export function InviteCard({ code, link, floorName, invited }: { code: string; link: string; floorName: string; invited: number }) {
+export function InviteCard({ code, link, floorName, used }: { code: string; link: string; floorName: string; used: number }) {
   const [copied, setCopied] = useState(false);
-  const text = `Rep ${floorName} with me in the Dart ${FLOOR_BATTLE.name}. Top floor wins a ${FLOOR_BATTLE.prize}. Sign up with my invite code ${code}:`;
+  const left = Math.max(0, FLOOR_BATTLE.maxScoringInvites - used);
+  const text = `Join me on ${floorName} in the Dart ${FLOOR_BATTLE.name}. Use my invite code ${code} when you sign up:`;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(`${text} ${link}`);
@@ -384,31 +368,28 @@ export function InviteCard({ code, link, floorName, invited }: { code: string; l
   };
 
   return (
-    <div className="relative overflow-hidden rounded-card border border-action/20 bg-gradient-to-br from-action to-[#4a22c9] p-5 text-white shadow-float">
-      <Sparkles aria-hidden className="absolute -right-3 -top-3 size-24 text-white/10" />
-      <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-white/70">Recruit your floor</p>
-      <p className="mt-1.5 text-xl font-black leading-snug">
-        +{BATTLE_POINTS.referral} for every friend who does their first order or delivery
-      </p>
-      <div className="mt-4 flex items-center justify-between rounded-2xl bg-white/12 px-4 py-3 ring-1 ring-white/20">
+    <div className="rounded-card border border-line bg-white p-4 shadow-card">
+      <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-white/60">Your invite code</p>
-          <p className="text-2xl font-black tracking-[0.25em]">{code}</p>
+          <p className="font-extrabold">Invite a friend</p>
+          <p className="text-sm text-muted">
+            {left
+              ? `+${BATTLE_POINTS.referral} when they finish their first order or delivery. ${left} of ${FLOOR_BATTLE.maxScoringInvites} left.`
+              : `You've used both invites. Orders and deliveries still score.`}
+          </p>
         </div>
-        <p className="text-right text-xs font-bold text-white/70">
-          {invited} {invited === 1 ? "friend" : "friends"}
-          <br />
-          signed up
-        </p>
+        <p className="shrink-0 rounded-xl bg-lime-50 px-3 py-2 text-center font-black tracking-[0.2em] text-lime-900">{code}</p>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <button type="button" onClick={share} className="flex h-12 items-center justify-center gap-2 rounded-full bg-white font-extrabold text-action active:scale-[0.98]">
-          <Share2 className="size-4.5" /> Share invite
-        </button>
-        <button type="button" onClick={copy} className="flex h-12 items-center justify-center gap-2 rounded-full bg-white/15 font-extrabold ring-1 ring-white/25 active:scale-[0.98]">
-          {copied ? <Check className="size-4.5" strokeWidth={3} /> : <Copy className="size-4.5" />} {copied ? "Copied" : "Copy link"}
-        </button>
-      </div>
+      {left ? (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button type="button" onClick={share} className="flex h-11 items-center justify-center gap-2 rounded-full bg-action font-bold text-white active:scale-[0.98]">
+            <Share2 className="size-4" /> Share
+          </button>
+          <button type="button" onClick={copy} className="flex h-11 items-center justify-center gap-2 rounded-full border border-line font-bold active:scale-[0.98]">
+            {copied ? <Check className="size-4" strokeWidth={3} /> : <Copy className="size-4" />} {copied ? "Copied" : "Copy link"}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -420,13 +401,13 @@ export function BattleTeaser() {
   if (hidden) return null;
   return (
     <ArenaCard className="mt-5">
-      <Link href="/battle" className="flex items-center gap-3 py-4 pl-4 pr-12">
+      <Link href="/profile#floor-battle" className="flex items-center gap-3 py-4 pl-4 pr-12">
         <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-lime-300 text-ink">
           <Flame className="size-6" strokeWidth={2.4} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[11px] font-extrabold uppercase tracking-[0.18em] text-lime-300">{`${FLOOR_BATTLE.name} is live`}</span>
-          <span className="block font-extrabold leading-snug">Rep your floor. Top floor wins a {FLOOR_BATTLE.prize}.</span>
+          <span className="block text-[11px] font-extrabold uppercase tracking-[0.18em] text-lime-300">{`${FLOOR_BATTLE.name} · ${FLOOR_BATTLE.buildings.map((b) => b.name).join(", ")}`}</span>
+          <span className="block font-extrabold leading-snug">Join your floor. The top floor wins a {FLOOR_BATTLE.prize}.</span>
         </span>
         <ChevronRight className="size-5 shrink-0 text-white/60" />
       </Link>
@@ -445,5 +426,83 @@ export function BattleTeaser() {
         <X className="size-4" />
       </button>
     </ArenaCard>
+  );
+}
+
+/**
+ * Profile: "are you on a competing floor?" for people who aren't in the
+ * Floor Battle yet. Joining unlocks the Leaderboard tab.
+ */
+export function FloorSetting() {
+  const buildings = FLOOR_BATTLE.buildings;
+  const [b, setB] = useState(0);
+  const building = buildings[b];
+  const [floor, setFloor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const picked = battleFloor(floor);
+
+  return (
+    <Card className="p-4">
+      <p className="font-bold">Are you on a competing floor?</p>
+      <p className="mt-0.5 text-sm text-muted">
+        Floors in {buildings.map((x) => x.name).join(", ")} compete for a {FLOOR_BATTLE.prize}. Pick yours to unlock the Leaderboard.
+      </p>
+      {buildings.length > 1 ? (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {buildings.map((x, i) => (
+            <button
+              key={x.id}
+              type="button"
+              onClick={() => {
+                setB(i);
+                setFloor(null);
+              }}
+              className={clsx("rounded-full px-3 py-1 text-sm font-bold", i === b ? "bg-ink text-white" : "bg-lime-50 text-ink")}
+            >
+              {x.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <p className="mb-2 mt-3 text-xs font-bold uppercase tracking-wider text-muted">{building.name}</p>
+      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${building.floors.length}, minmax(0, 1fr))` }} role="radiogroup" aria-label={`${building.name} floors`}>
+        {building.floors.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            role="radio"
+            aria-checked={floor === f.id}
+            aria-label={f.label}
+            onClick={() => setFloor(f.id)}
+            className={clsx(
+              "flex h-11 items-center justify-center rounded-xl border text-lg font-black transition-colors",
+              floor === f.id ? "border-action bg-action text-white" : "border-line bg-white text-ink hover:bg-lime-25",
+            )}
+          >
+            {f.short}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 space-y-2">
+        <ErrorText>{error}</ErrorText>
+        <Button
+          full
+          disabled={!floor}
+          loading={pending}
+          onClick={() =>
+            start(async () => {
+              setError(null);
+              const r = await joinFloorBattle({ floorId: floor });
+              if (!r.ok) setError(r.error);
+              else if (floor) celebrateJoin({ floorId: floor, onboarding: false, then: "/battle" });
+            })
+          }
+        >
+          {picked ? `Join ${picked.label}` : "Pick your floor"}
+        </Button>
+        <p className="text-center text-xs text-muted">You can&apos;t change floors later.</p>
+      </div>
+    </Card>
   );
 }

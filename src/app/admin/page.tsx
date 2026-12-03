@@ -241,8 +241,8 @@ async function Dashboard() {
       <section>
         <h2 className="mb-1 text-lg font-extrabold">Floor Battle</h2>
         <p className="mb-3 text-sm text-muted">
-          {profiles.filter((p) => p.battle_floor).length} in the battle · {profiles.filter((p) => p.referred_by).length} signed up with an invite code · {voidedAwards}{" "}
-          awards voided. Moving someone moves their points; removing them voids their points.
+          {profiles.filter((p) => battleFloor(p.battle_floor)).length} in the battle · {profiles.filter((p) => p.referred_by).length} signed up with an invite code · {voidedAwards}{" "}
+          awards voided. Moving someone moves their points; removing them voids their points and they can&apos;t rejoin. &ldquo;Check floor&rdquo;: their dorm isn&apos;t the building&apos;s.
         </p>
         <div className="mb-3 grid gap-3 md:grid-cols-2">
           {standings.buildings.map((b) => (
@@ -286,7 +286,12 @@ async function Dashboard() {
                       <p className="font-semibold">{p.full_name ?? "—"}</p>
                       <p className="text-xs text-muted">{p.email}</p>
                     </td>
-                    <td className="p-3">{p.dorm ?? "—"}</td>
+                    <td className="p-3">
+                      {p.dorm ?? "—"}
+                      {battleFloor(p.battle_floor)?.building.dorm && p.dorm !== battleFloor(p.battle_floor)?.building.dorm ? (
+                        <span className="ml-1.5 rounded bg-warn-soft px-1.5 py-0.5 text-xs font-bold text-warn-ink">check floor</span>
+                      ) : null}
+                    </td>
                     <td className="p-3 font-bold">{battleTotals.get(p.id) ?? 0}</td>
                     <td className="p-3">{p.referred_by ? names.get(p.referred_by) ?? "—" : "—"}</td>
                     <td className="p-3">
