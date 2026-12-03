@@ -173,3 +173,61 @@ export function findRestricted(text: string): string | null {
   const m = text.match(RESTRICTED_RE);
   return m ? m[2] : null;
 }
+
+// ---------------------------------------------------------------------------
+// Floor Battle: floors in each building compete for points; the top floor of
+// each building wins a pizza party. Each building has its own leaderboard.
+// To add a building, add it here with its floors (ids must never change once
+// people have joined: points are stored against them).
+// ---------------------------------------------------------------------------
+
+export type BattleFloor = { id: string; label: string; short: string };
+export type BattleBuilding = { id: string; name: string; floors: BattleFloor[] };
+
+export const FLOOR_BATTLE = {
+  name: "Floor Battle",
+  prize: "pizza party",
+  // ISO dates with a timezone, e.g. "2027-01-20T09:00:00-08:00".
+  // startsAt: no order/delivery points before it (joining still counts). null = live now.
+  // endsAt: nothing after it counts and the winners are final. null = no end date yet.
+  startsAt: null as string | null,
+  endsAt: null as string | null,
+  // The same two people only score together on this many orders, so friends can't farm points.
+  maxScoringOrdersPerPair: 3,
+  buildings: [
+    {
+      id: "towle",
+      name: "Towle Hall",
+      floors: [
+        { id: "towle-g", label: "Ground", short: "G" },
+        ...[1, 2, 3, 4, 5, 6].map((n) => ({ id: `towle-${n}`, label: `Floor ${n}`, short: String(n) })),
+      ],
+    },
+  ] as BattleBuilding[],
+};
+
+export const BATTLE_POINTS = {
+  registration: 10,
+  first_order: 100,
+  first_delivery: 150,
+  repeat_order: 50,
+  repeat_delivery: 75,
+  referral: 100,
+} as const;
+export type BattlePointKind = keyof typeof BATTLE_POINTS;
+
+export function battleFloor(id: string | null | undefined) {
+  if (!id) return null;
+  for (const b of FLOOR_BATTLE.buildings) {
+    const f = b.floors.find((x) => x.id === id);
+    if (f) return { ...f, building: b, name: `${b.name} ${f.label}` };
+  }
+  return null;
+}
+
+/** "upcoming" before startsAt, "live" during, "over" after endsAt. */
+export function battlePhase(now = Date.now()): "upcoming" | "live" | "over" {
+  if (FLOOR_BATTLE.startsAt && now < Date.parse(FLOOR_BATTLE.startsAt)) return "upcoming";
+  if (FLOOR_BATTLE.endsAt && now >= Date.parse(FLOOR_BATTLE.endsAt)) return "over";
+  return "live";
+}

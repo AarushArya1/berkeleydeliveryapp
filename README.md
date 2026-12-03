@@ -13,6 +13,7 @@ Dart is an early MVP, built to test demand. It's a mobile web app that can be in
 ## Contents
 
 - [How it works](#how-it-works)
+- [Floor Battle](#floor-battle)
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
 - [Environment variables](#environment-variables)
@@ -42,6 +43,16 @@ Dart is an early MVP, built to test demand. It's a mobile web app that can be in
 | **After** | Rates the runner; can report a problem within 24 hrs | Rates the requester |
 
 The order state machine (claims, cancellations, reports, penalties) is in `src/lib/orders.ts`. The wording users agree to is in `src/lib/legal.ts`.
+
+## Floor Battle
+
+The launch campaign: floors in a building compete for points, and the top floor of each building wins a pizza party. Each building has its own leaderboard (**Leaderboard** tab, `/battle`).
+
+- **Joining.** Sign-up asks "are you in the Floor Battle?" right after *About you* (Towle Hall Ground, Floor 1–6, or "I don't live in Towle Hall"), with an optional invite code. People who signed up earlier see a banner on their list and can join from the Leaderboard tab. A floor is locked in once picked; the Dart team can move or remove people on `/admin`.
+- **Points** (`BATTLE_POINTS`): +10 joining (counted once sign-up is finished), +100 first completed order, +150 first completed delivery, +50 / +75 for each one after, +100 to the inviter's floor when someone who signed up with their code completes their first order or delivery.
+- **Fair play.** Only the server writes points (`src/lib/battle.ts`), each award has a unique key so nothing scores twice, and a refunded or cancelled order's points are voided (kept for the audit, off the board). The same two people score together on at most `maxScoringOrdersPerPair` orders. Inviting your own order partner doesn't count. The board shows floors, never individuals.
+- **Invites.** Everyone in the battle gets a 6-character code and a link (`/?ref=CODE`) to share. The link pre-fills the code at sign-up; on iPhone the home-screen app doesn't share Safari's cookies, so people can also type it.
+- **Dates.** `FLOOR_BATTLE.startsAt` / `endsAt` in `src/lib/config.ts`. Before the start there are no order points and the board counts down to kickoff; while it's live it counts down to the end (or says *Live now* if there's no end date); after the end the standings are final. To add a building, add it to `FLOOR_BATTLE.buildings`.
 
 ## Tech stack
 
@@ -84,6 +95,7 @@ In the Supabase dashboard → **SQL Editor**, run each file in `supabase/migrati
 | `0005_handoff_code.sql` | Brings back the 4-digit handoff code |
 | `0006_receipt_first.sql` | Receipt photo + total first; final fee computed from the receipt |
 | `0007_grubhub_pickup.sql` | Grubhub pickups from campus dining: private pickup code, $0 max price for prepaid orders |
+| `0008_floor_battle.sql` | Floor Battle: floor, invite code and inviter on profiles; the `battle_points` ledger |
 
 (Or link the project and run `supabase db push` with the Supabase CLI.)
 
@@ -211,7 +223,7 @@ Access control: signed-out visitors are sent to `/login` by the proxy, and non-a
 ## Project structure
 
 ```
-supabase/migrations/            schema + RLS, applied in order (0001 … 0006)
+supabase/migrations/            schema + RLS, applied in order (0001 … 0008)
 src/proxy.ts                    refreshes the Supabase session on every request
 src/lib/
   config.ts                     stores, drop-off spots, fee formula, limits, penalties, restricted items
@@ -254,6 +266,7 @@ Every number the pilot might change is in `src/lib/config.ts`:
 | `STORES`, `DROPOFF_GROUPS` | Launch stores and drop-off spots (walking distances between them are in `src/lib/distances.ts`) |
 | `DURATIONS` | How long a request stays open: 1 hr to 6 days |
 | `RESTRICTED_WORDS` | Keyword screen for alcohol, tobacco/nicotine, Rx, cannabis, lottery |
+| `FLOOR_BATTLE`, `BATTLE_POINTS` | Floor Battle buildings and floors, dates, prize, the per-pair cap, and points per action |
 
 ## Design decisions
 

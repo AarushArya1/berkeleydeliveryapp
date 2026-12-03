@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { DORMS, RUNNER_BUDGET, type PayMethod } from "@/lib/config";
 import { dollarsToCents, normalizePhone } from "@/lib/format";
 import * as orders from "@/lib/orders";
+import * as battle from "@/lib/battle";
 import { sendPush } from "@/lib/notify";
 import { normalizeVenmo, normalizeZelle } from "@/lib/pay";
 import type { ActionResult } from "@/lib/types";
@@ -76,7 +77,15 @@ export async function savePayAccounts(input: { venmo: string; zelle: string }): 
 export async function acceptTerms(): Promise<ActionResult> {
   const userId = await requireUser();
   await admin().from("profiles").update({ tos_accepted_at: new Date().toISOString() }).eq("id", userId);
+  // Sign-up finished: a Floor Battle member's +10 for joining counts now.
+  await battle.awardRegistration(userId).catch((e) => console.error("battle registration award failed", e));
   return done({ ok: true });
+}
+
+/** "Are you in the Floor Battle?": a floor id, or null for no. Plus an optional invite code at sign-up. */
+export async function joinFloorBattle(input: { floorId: string | null; refCode?: string }): Promise<ActionResult> {
+  const userId = await requireUser();
+  return done(await battle.joinBattle(userId, input.floorId, input.refCode ?? ""));
 }
 
 export async function markHomeScreenDone(): Promise<ActionResult> {
@@ -240,4 +249,10 @@ export async function runMaintenanceNow(): Promise<ActionResult> {
   if (!data?.is_admin) return { ok: false, error: "Admins only" };
   await orders.runMaintenance({ force: true });
   return done({ ok: true });
+}
+
+/** Dart team: move someone to another Floor Battle floor, or take them out (voids their points). */
+export async function setBattleFloor(targetId: string, floorId: string | null): Promise<ActionResult> {
+  const userId = await requireUser();
+  return done(await battle.setBattleFloor(userId, targetId, floorId));
 }

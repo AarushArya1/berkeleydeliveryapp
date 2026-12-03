@@ -28,6 +28,7 @@ import { orderUrl, sendPush, sendSms } from "./notify";
 import { uploadPhoto, validatePhoto } from "./storage";
 import { isOnboarded, isRunnerReady } from "./auth";
 import { owesRunner, payMethods } from "./pay";
+import { awardForCompletedOrder, voidForRequest } from "./battle";
 import type { ActionResult, DartRequest, Profile, RequestStatus } from "./types";
 
 // The order state machine. No money moves through Dart: the runner buys the
@@ -444,6 +445,9 @@ async function settle(req: DartRequest, how: "confirmed" | "auto" | "admin", met
     .maybeSingle<DartRequest>();
   if (!done) return fail("This order already changed");
 
+  // Floor Battle points. Never fails the order.
+  if (!stillCancelled) await awardForCompletedOrder(done).catch((e) => console.error("battle award failed", e));
+
   // Paid after a non-payment report: close it and lift the suspension it caused.
   if (req.status === "disputed") {
     await db.from("disputes").update({ status: "resolved", resolution_note: "Runner confirmed payment", resolved_at: now }).eq("request_id", req.id).eq("status", "open");
@@ -635,6 +639,8 @@ export async function resolveDispute(
     // Nothing owed: items returned or never delivered.
     await transition(req.id, "disputed", { status: "cancelled", cancelled_at: now, cancelled_stage: req.purchase_cents != null ? "after_purchase" : "after_claim", completed_at: now });
   }
+  // A refunded or cancelled order doesn't count for the Floor Battle.
+  if (input.outcome === "cancel") await voidForRequest(req.id, "Order refunded or cancelled by the Dart team").catch((e) => console.error("battle void failed", e));
   if (input.banRequester) await db.from("profiles").update({ status: "banned" }).eq("id", req.requester_id);
   else if (dispute.kind === "unpaid") await reinstateIfClear(req.requester_id);
   if (input.suspendRunner && req.runner_id) await db.from("profiles").update({ status: "suspended" }).eq("id", req.runner_id);

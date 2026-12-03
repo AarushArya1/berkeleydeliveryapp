@@ -1,4 +1,4 @@
-import type { PayMethod } from "./config";
+import type { BattlePointKind, PayMethod } from "./config";
 
 export type ProfileStatus = "active" | "suspended" | "banned";
 
@@ -20,6 +20,15 @@ export type Profile = {
   status: ProfileStatus;
   no_show_count: number;
   created_at: string;
+  /** Floor Battle floor id (see FLOOR_BATTLE in config), or null if not in it. */
+  battle_floor: string | null;
+  battle_joined_at: string | null;
+  /** Answered "are you in the Floor Battle?" at sign-up (yes or no). */
+  battle_answered_at: string | null;
+  /** Who invited them (their invite code was used at sign-up). */
+  referred_by: string | null;
+  /** This person's invite code. */
+  ref_code: string | null;
 };
 
 export type RequestStatus =
@@ -94,3 +103,17 @@ export type Dispute = {
 };
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
+
+export type BattlePoint = {
+  id: string;
+  key: string;
+  user_id: string;
+  floor: string;
+  kind: BattlePointKind;
+  points: number;
+  request_id: string | null;
+  referred_user_id: string | null;
+  created_at: string;
+  voided_at: string | null;
+  void_reason: string | null;
+};

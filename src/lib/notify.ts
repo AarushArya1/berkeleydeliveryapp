@@ -5,7 +5,7 @@ import { vapidPublicKey } from "./supabase/env";
 
 // Read at call time, not import time, so runtime variables on Cloudflare are
 // picked up (NEXT_PUBLIC_* names are baked in at build).
-function appUrl() {
+export function appUrl() {
   return process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "http://localhost:3000";
 }
 

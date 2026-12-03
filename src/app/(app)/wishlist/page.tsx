@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { ShoppingBasket } from "lucide-react";
 import { RealtimeRefresh } from "@/components/realtime-refresh";
+import { BattleTeaser } from "@/components/floor-battle";
+import { battlePhase } from "@/lib/config";
 import { RequestRow } from "@/components/request-row";
 import { ButtonLink, EmptyState, Notice, PageSkeleton, SectionTitle } from "@/components/ui";
 import { getMember } from "@/lib/auth";
@@ -42,6 +44,8 @@ async function Wishlist() {
       <RealtimeRefresh channel={`list-${userId}`} filter={`requester_id=eq.${userId}`} />
       <h1 className="text-2xl font-extrabold tracking-tight">Hey {firstName(profile.full_name)}</h1>
       <p className="mt-1 text-muted">What do you need from the store?</p>
+
+      {"battle_answered_at" in profile && !profile.battle_floor && !profile.battle_answered_at && battlePhase() !== "over" ? <BattleTeaser /> : null}
 
       {profile.status !== "active" ? (
         <Notice tone="warn" className="mt-4">

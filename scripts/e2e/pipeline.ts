@@ -12,7 +12,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import * as orders from "@/lib/orders";
-import { MAX_CODE_ATTEMPTS } from "@/lib/config";
+import * as battle from "@/lib/battle";
+import { BATTLE_POINTS, FLOOR_BATTLE, MAX_CODE_ATTEMPTS } from "@/lib/config";
 import { signedPhotoUrl } from "@/lib/storage";
 import { money } from "@/lib/format";
 import { serializeItems } from "@/lib/items";
@@ -64,8 +65,8 @@ const photo = (name: string) => new File([PNG], `${name}.png`, { type: "image/pn
 type TestUser = { id: string; email: string; password: string; client: SupabaseClient; cookie: string };
 const created: { users: string[]; requests: string[] } = { users: [], requests: [] };
 
-async function makeUser(role: "requester" | "runner"): Promise<TestUser> {
-  const email = `dart-e2e-${role}-${RUN_ID}@berkeley.edu`;
+async function makeUser(role: "requester" | "runner", tag: string = role): Promise<TestUser> {
+  const email = `dart-e2e-${tag}-${RUN_ID}@berkeley.edu`;
   const password = `e2e-${crypto.randomUUID()}`;
   const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true });
   if (error || !data.user) throw new Error(`createUser ${role}: ${error?.message}`);
@@ -370,6 +371,169 @@ async function main() {
   must(await orders.completeWithCode(runner.id, id3, c3!.code), "runner entered the handoff code");
   await flushAfter();
   check("Grubhub order completed", (await getReq(id3)).status === "completed");
+
+  await floorBattle(requester, runner, input);
+}
+
+// --- Floor Battle ------------------------------------------------------------
+
+type OrderInput = Parameters<typeof orders.createRequest>[1];
+
+/** Post, claim, buy and hand off an order; returns its id. */
+async function completeOrder(from: TestUser, by: TestUser, input: OrderInput, label: string) {
+  const r = must(await orders.createRequest(from.id, { ...input, items: `${input.items} (${label})` }), `${label}: posted`);
+  const oid = (r as { data: { id: string } }).data.id;
+  created.requests.push(oid);
+  must(await orders.claimRequest(by.id, oid, 15), `${label}: claimed`);
+  must(await orders.markPurchased(by.id, oid, photo("receipt"), null, 1200), `${label}: bought`);
+  const { data: c } = await db.from("request_codes").select("code").eq("request_id", oid).single();
+  must(await orders.completeWithCode(by.id, oid, c!.code), `${label}: handed off with the code`);
+  await flushAfter();
+  return oid;
+}
+
+async function floorScores() {
+  const { buildings } = await battle.battleStandings();
+  return new Map(buildings.flatMap((b) => b.floors.map((f) => [f.id, f.score] as const)));
+}
+
+async function awardsFor(userId: string) {
+  const { data } = await db.from("battle_points").select("*").eq("user_id", userId).order("created_at");
+  return data ?? [];
+}
+
+async function floorBattle(requester: TestUser, runner: TestUser, input: OrderInput) {
+  section("9. Floor Battle");
+  const { error: schemaErr } = await db.from("battle_points").select("id").limit(1);
+  if (schemaErr) {
+    check("migration 0008_floor_battle.sql is applied (run it in the Supabase SQL Editor)", false, schemaErr.message);
+    return;
+  }
+  const live = FLOOR_BATTLE.buildings[0];
+  check("Towle Hall has Ground and Floors 1-6", live.name === "Towle Hall" && live.floors.map((f) => f.short).join("") === "G123456", live.floors.map((f) => f.short));
+
+  const before = await floorScores();
+  const delta = (after: Map<string, number>, floor: string) => (after.get(floor) ?? 0) - (before.get(floor) ?? 0);
+  check("every floor is on the board, even at 0", before.size === live.floors.length && [...before.values()].every((v) => v >= 0), [...before]);
+
+  // A user who signed up before the battle sees the banner; a new one gets the question at sign-up.
+  if (BASE_URL) {
+    const w = await page(requester, "/wishlist");
+    check("home list shows the Floor Battle banner to someone who hasn't answered", w.status === 200 && w.html.includes("Floor Battle is live"), w.status);
+    const lb = await page(requester, "/battle");
+    check("Leaderboard tab loads for a non-member with the floor picker", lb.status === 200 && lb.html.includes("Rep your floor") && lb.html.includes("Pick your floor") && lb.html.includes("Towle Hall"), lb.status);
+    check("the bottom bar has a Leaderboard tab", lb.html.includes('href="/battle"') && lb.html.includes("Leaderboard"));
+  }
+
+  // Joining
+  check("an unknown floor is rejected", !(await battle.joinBattle(requester.id, "towle-9")).ok);
+  must(await battle.joinBattle(requester.id, "towle-3"), "requester joined Towle Floor 3");
+  check("joining the same floor again is a no-op", (await battle.joinBattle(requester.id, "towle-3")).ok);
+  const switched = await battle.joinBattle(requester.id, "towle-4");
+  check("switching floors is refused (locked in)", !switched.ok && /locked in/.test(switched.error ?? ""), switched);
+  must(await battle.joinBattle(runner.id, "towle-5"), "runner joined Towle Floor 5");
+  let after = await floorScores();
+  check(`joining scores +${BATTLE_POINTS.registration} for each floor`, delta(after, "towle-3") === BATTLE_POINTS.registration && delta(after, "towle-5") === BATTLE_POINTS.registration, [delta(after, "towle-3"), delta(after, "towle-5")]);
+  must(await battle.joinBattle(requester.id, "towle-3"), "re-joining");
+  check("re-joining doesn't score twice", (await awardsFor(requester.id)).length === 1);
+
+  // Row Level Security
+  const { data: ownRows } = await requester.client.from("battle_points").select("user_id");
+  check("a member can read only their own points (RLS)", (ownRows ?? []).length === 1 && ownRows!.every((r) => r.user_id === requester.id), ownRows);
+  const { error: forged } = await requester.client.from("battle_points").insert({ key: `forged:${RUN_ID}`, user_id: requester.id, floor: "towle-3", kind: "referral", points: 100 });
+  check("a member can't write points themselves (RLS)", !!forged);
+  const { error: forgedFloor } = await requester.client.from("profiles").update({ battle_floor: "towle-1" }).eq("id", requester.id);
+  const { data: stillFloor } = await db.from("profiles").select("battle_floor").eq("id", requester.id).single();
+  check("a member can't change their floor directly (RLS)", stillFloor?.battle_floor === "towle-3", { forgedFloor, stillFloor });
+
+  // Invites: a friend signs up with the requester's code
+  const friend = await makeUser("requester", "friend");
+  await db.from("profiles").update({ tos_accepted_at: null }).eq("id", friend.id); // still signing up
+  const { data: rp } = await db.from("profiles").select("ref_code").eq("id", requester.id).single();
+  const refCode = rp!.ref_code as string;
+  check("every profile has a 6-character invite code", /^[A-HJ-NP-Z2-9]{6}$/.test(refCode), refCode);
+  check("a wrong invite code is rejected", !(await battle.joinBattle(friend.id, null, "ZZZZZZZZ")).ok);
+  const { data: fp } = await db.from("profiles").select("ref_code").eq("id", friend.id).single();
+  check("your own invite code is rejected", !(await battle.joinBattle(friend.id, null, fp!.ref_code)).ok);
+  if (BASE_URL) {
+    const ob = await page(friend, "/onboarding");
+    check("sign-up asks about the Floor Battle", ob.status === 200 && ob.html.includes("Rep your floor") && ob.html.includes("Got an invite code"), ob.status);
+  }
+  must(await battle.joinBattle(friend.id, null, refCode.toLowerCase()), "friend said they're not in Towle, with the invite code");
+  const { data: fr } = await db.from("profiles").select("referred_by, battle_answered_at, battle_floor").eq("id", friend.id).single();
+  check("the invite is recorded and the question answered", fr?.referred_by === requester.id && !!fr.battle_answered_at && !fr.battle_floor, fr);
+  await db.from("profiles").update({ tos_accepted_at: new Date().toISOString() }).eq("id", friend.id);
+  check("no join points for someone not in the battle", !(await battle.awardRegistration(friend.id)));
+  check("the inviter sees 1 friend signed up", (await battle.invitedCount(requester.id)) === 1);
+
+  // Orders score
+  section("9b. Completed orders score for both floors");
+  const o1 = await completeOrder(friend, runner, input, "friend -> runner");
+  after = await floorScores();
+  check(
+    `runner's first delivery: +${BATTLE_POINTS.first_delivery} for Floor 5`,
+    delta(after, "towle-5") === BATTLE_POINTS.registration + BATTLE_POINTS.first_delivery,
+    delta(after, "towle-5"),
+  );
+  check(
+    `friend's first order: +${BATTLE_POINTS.referral} referral for the inviter's Floor 3`,
+    delta(after, "towle-3") === BATTLE_POINTS.registration + BATTLE_POINTS.referral,
+    delta(after, "towle-3"),
+  );
+  const awardCount = (await db.from("battle_points").select("id").eq("request_id", o1)).data?.length;
+  await battle.awardForCompletedOrder(await getReq(o1));
+  check("scoring the same order again adds nothing (idempotent)", (await db.from("battle_points").select("id").eq("request_id", o1)).data?.length === awardCount, awardCount);
+
+  const o2 = await completeOrder(requester, runner, input, "requester -> runner #1");
+  after = await floorScores();
+  check(`requester's first order +${BATTLE_POINTS.first_order}, runner's next delivery +${BATTLE_POINTS.repeat_delivery}`,
+    delta(after, "towle-3") === BATTLE_POINTS.registration + BATTLE_POINTS.referral + BATTLE_POINTS.first_order &&
+      delta(after, "towle-5") === BATTLE_POINTS.registration + BATTLE_POINTS.first_delivery + BATTLE_POINTS.repeat_delivery,
+    [delta(after, "towle-3"), delta(after, "towle-5")]);
+  if (BASE_URL) {
+    const lb = await page(requester, "/battle");
+    check("Leaderboard shows your floor, rank and invite code", lb.status === 200 && lb.html.includes("Towle Hall Floor 3") && lb.html.includes(refCode) && lb.html.includes("Your floor"), lb.status);
+    check("the live feed shows the new points by floor, without names", lb.html.includes("First order") && !lb.html.includes("E2E Requester"));
+    const pr = await page(requester, "/profile");
+    check("Profile shows the Floor Battle floor", pr.status === 200 && pr.html.includes("Towle Hall Floor 3"), pr.status);
+    const w = await page(requester, "/wishlist");
+    check("the home banner is gone once you've joined", w.status === 200 && !w.html.includes("Floor Battle is live"), w.status);
+  }
+
+  // Farming cap
+  section("9c. The same two people only score together a few times");
+  await completeOrder(requester, runner, input, "requester -> runner #2");
+  await completeOrder(requester, runner, input, "requester -> runner #3");
+  const mid = await floorScores();
+  const capped = await completeOrder(requester, runner, input, "requester -> runner #4");
+  const end = await floorScores();
+  check(`order #${FLOOR_BATTLE.maxScoringOrdersPerPair + 1} between the same two scores nothing`, end.get("towle-3") === mid.get("towle-3") && end.get("towle-5") === mid.get("towle-5"), [mid.get("towle-3"), end.get("towle-3")]);
+  check("and has no awards", ((await db.from("battle_points").select("id").eq("request_id", capped)).data ?? []).length === 0);
+
+  // Refund takes points back
+  section("9d. Refunds and the Dart team");
+  const boss = await makeUser("runner", "admin");
+  await db.from("profiles").update({ is_admin: true }).eq("id", boss.id);
+  must(await orders.openDispute(requester.id, o2, "Wrong item", "e2e"), "requester reported order #1");
+  const { data: d } = await db.from("disputes").select("id").eq("request_id", o2).eq("status", "open").single();
+  must(await orders.resolveDispute(boss.id, d!.id, { outcome: "cancel", banRequester: false, suspendRunner: false, note: "e2e refund" }), "admin refunded it");
+  const voided = (await db.from("battle_points").select("voided_at").eq("request_id", o2)).data ?? [];
+  check("the refunded order's points are voided, not deleted", voided.length === 2 && voided.every((v) => v.voided_at), voided);
+  const afterRefund = await floorScores();
+  check("and they come off the board", (afterRefund.get("towle-3") ?? 0) === (end.get("towle-3") ?? 0) - BATTLE_POINTS.first_order, [end.get("towle-3"), afterRefund.get("towle-3")]);
+
+  check("a non-admin can't move people between floors", !(await battle.setBattleFloor(requester.id, runner.id, "towle-6")).ok);
+  const runnerTotal = (await battle.myBattlePoints(runner.id)).total;
+  must(await battle.setBattleFloor(boss.id, runner.id, "towle-6"), "admin moved the runner to Floor 6");
+  const moved = await floorScores();
+  check("their points move with them", delta(moved, "towle-6") === runnerTotal && delta(moved, "towle-5") === 0, [delta(moved, "towle-6"), delta(moved, "towle-5")]);
+  must(await battle.setBattleFloor(boss.id, runner.id, null), "admin removed the runner from the battle");
+  const removed = await floorScores();
+  check("removing someone voids all their points", delta(removed, "towle-6") === 0 && (await battle.myBattlePoints(runner.id)).total === 0, delta(removed, "towle-6"));
+  if (BASE_URL) {
+    const a = await page(boss, "/admin");
+    check("team dashboard shows the Floor Battle section", a.status === 200 && a.html.includes("Floor Battle") && a.html.includes("Remove from battle"), a.status);
+  }
 }
 
 async function cleanup() {

@@ -4,7 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useClientValue } from "@/lib/use-client-value";
-import { ListChecks, Plus, Search, ShoppingBag, UserRound } from "lucide-react";
+import { ListChecks, Plus, Search, ShoppingBag, Trophy, UserRound } from "lucide-react";
 import { Logo } from "./logo";
 
 type Mode = "requester" | "runner";
@@ -60,22 +60,25 @@ export function TopBar() {
 export function BottomNav() {
   const path = usePathname();
   const mode = useMode();
+  const leaderboard = { href: "/battle", label: "Leaderboard", icon: Trophy, match: (p: string) => p.startsWith("/battle") };
   const tabs =
     mode === "runner"
       ? [
           { href: "/run", label: "Find", icon: Search, match: (p: string) => p === "/run" },
           { href: "/run/jobs", label: "My runs", icon: ShoppingBag, match: (p: string) => p.startsWith("/run/jobs") },
+          leaderboard,
           { href: "/profile", label: "Profile", icon: UserRound, match: (p: string) => p.startsWith("/profile") },
         ]
       : [
           { href: "/wishlist", label: "My list", icon: ListChecks, match: (p: string) => p === "/wishlist" },
           { href: "/wishlist/new", label: "Add", icon: Plus, match: (p: string) => p === "/wishlist/new", primary: true },
+          leaderboard,
           { href: "/profile", label: "Profile", icon: UserRound, match: (p: string) => p.startsWith("/profile") },
         ];
 
   return (
     <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line/70 bg-white/90 backdrop-blur-lg">
-      <div className="mx-auto grid max-w-md grid-cols-3 px-4 pt-1.5">
+      <div className="mx-auto grid max-w-md grid-cols-4 px-2 pt-1.5">
         {tabs.map((t) => {
           const active = t.match(path);
           const Icon = t.icon;

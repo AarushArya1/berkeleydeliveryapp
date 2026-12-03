@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { resolveDispute, runMaintenanceNow, setUserStatus } from "@/app/actions";
+import { resolveDispute, runMaintenanceNow, setBattleFloor, setUserStatus } from "@/app/actions";
+import { FLOOR_BATTLE } from "@/lib/config";
 import { Button, Checkbox, ErrorText, Input, Select } from "@/components/ui";
 
 export function DisputeResolver({ disputeId, unpaid }: { disputeId: string; unpaid: boolean }) {
@@ -58,5 +59,31 @@ export function MaintenanceButton() {
     <Button size="sm" variant="secondary" loading={pending} onClick={() => start(async () => void (await runMaintenanceNow()))}>
       Run expiry &amp; auto-complete
     </Button>
+  );
+}
+
+/** Move someone to the right floor (their points move too), or take them out of the battle (voids their points). */
+export function BattleFloorControl({ userId, floor }: { userId: string; floor: string }) {
+  const [pending, start] = useTransition();
+  return (
+    <Select
+      className="h-9 w-48 rounded-xl text-sm"
+      value={floor}
+      disabled={pending}
+      onChange={(e) => {
+        const next = e.target.value;
+        if (next === "" && !confirm("Remove from the Floor Battle? All their points are voided.")) return;
+        start(async () => void (await setBattleFloor(userId, next || null)));
+      }}
+    >
+      {FLOOR_BATTLE.buildings.flatMap((b) =>
+        b.floors.map((f) => (
+          <option key={f.id} value={f.id}>
+            {b.name} {f.label}
+          </option>
+        )),
+      )}
+      <option value="">Remove from battle</option>
+    </Select>
   );
 }

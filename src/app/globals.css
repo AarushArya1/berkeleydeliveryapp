@@ -83,3 +83,70 @@ select {
 .pulse-ring {
   animation: pulse-ring 1.6s ease-out infinite;
 }
+
+/* Floor Battle */
+@keyframes pop {
+  0% { opacity: 0; transform: scale(0.4); }
+  60% { opacity: 1; transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+.animate-pop {
+  animation: pop 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+@keyframes confetti {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0); }
+  100% { opacity: 0; transform: translate3d(var(--drift, 0), 105vh, 0) rotate(var(--spin, 540deg)); }
+}
+.confetti-piece {
+  animation: confetti var(--dur, 2.2s) cubic-bezier(0.25, 0.6, 0.5, 1) var(--delay, 0s) both;
+}
+
+@keyframes grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.animate-grow-x {
+  transform-origin: left;
+  animation: grow-x 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes glow {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0.9; transform: scale(1.08); }
+}
+.animate-glow {
+  animation: glow 4s ease-in-out infinite;
+}
+
+@keyframes score-flash {
+  0% { background-color: rgb(189 231 106 / 0.55); }
+  100% { background-color: transparent; }
+}
+.score-flash {
+  animation: score-flash 1.4s ease-out;
+}
+
+@keyframes live-dot {
+  0% { box-shadow: 0 0 0 0 rgb(255 90 90 / 0.7); }
+  100% { box-shadow: 0 0 0 8px rgb(255 90 90 / 0); }
+}
+.live-dot {
+  animation: live-dot 1.4s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pop,
+  .confetti-piece,
+  .animate-grow-x,
+  .animate-glow,
+  .score-flash,
+  .live-dot,
+  .animate-rise,
+  .pulse-ring {
+    animation: none;
+  }
+  .confetti-piece {
+    display: none;
+  }
+}

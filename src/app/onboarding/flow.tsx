@@ -11,6 +11,7 @@ import { Logo } from "@/components/logo";
 import { PayAccountFields } from "@/components/pay-accounts";
 import { PushButton } from "@/components/push-button";
 import { ComboSelect } from "@/components/combobox";
+import { FloorPicker, JoinCelebration } from "@/components/floor-battle";
 import { Button, Card, Checkbox, ErrorText, Input, Label } from "@/components/ui";
 import { DROPOFF_GROUPS, UNPAID_BAN_HOURS } from "@/lib/config";
 import { REPORTABLE } from "@/lib/legal";
@@ -20,20 +21,23 @@ const DORM_OPTIONS = [
   { value: "Off-campus", label: "Off-campus", group: "Other", keywords: "elsewhere commute home" },
 ];
 
-type Done = { profile: boolean; homeScreen: boolean; terms: boolean };
+type Done = { profile: boolean; battle: boolean; homeScreen: boolean; terms: boolean };
 type Initial = { fullName: string; dorm: string; phone: string; venmo: string; zelle: string };
-const STEPS = ["About you", "Notifications", "Terms"] as const;
+const STEPS = ["About you", "Floor Battle", "Notifications", "Terms"] as const;
 
 export function OnboardingFlow({
   email,
   initial,
   done,
+  battle,
 }: {
   email: string;
   initial: Initial;
   done: Done;
+  /** The Floor Battle question, while it's unanswered. */
+  battle: { members: Record<string, number>; inviteCode: string } | null;
 }) {
-  const step = !done.profile ? 0 : !done.homeScreen ? 1 : 2;
+  const step = !done.profile ? 0 : !done.battle ? 1 : !done.homeScreen ? 2 : 3;
 
   return (
     <div className="min-h-dvh bg-gradient-to-b from-lime-50 to-white">
@@ -53,8 +57,17 @@ export function OnboardingFlow({
         </ol>
 
         <div key={step} className="animate-rise mt-8">
-          {step === 0 ? <ProfileStep initial={initial} /> : step === 1 ? <HomeScreenStep /> : <TermsStep />}
+          {step === 0 ? (
+            <ProfileStep initial={initial} />
+          ) : step === 1 && battle ? (
+            <FloorPicker members={battle.members} inviteCode={battle.inviteCode} onboarding />
+          ) : step === 2 ? (
+            <HomeScreenStep />
+          ) : (
+            <TermsStep />
+          )}
         </div>
+        <JoinCelebration />
       </div>
     </div>
   );

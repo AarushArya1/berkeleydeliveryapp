@@ -12,7 +12,9 @@ import { admin } from "@/lib/supabase/admin";
 import { signedPhotoUrl } from "@/lib/storage";
 import { itemsInline } from "@/lib/items";
 import type { DartRequest, Dispute, Profile } from "@/lib/types";
-import { DisputeResolver, MaintenanceButton, UserControls } from "./controls";
+import { BattleFloorControl, DisputeResolver, MaintenanceButton, UserControls } from "./controls";
+import { battleStandings } from "@/lib/battle";
+import { battleFloor } from "@/lib/config";
 
 export const metadata = { title: "Team dashboard · Dart" };
 
@@ -57,13 +59,20 @@ async function Dashboard() {
     { data: disputeData },
     { data: notes },
     { data: timeouts },
+    { data: battlePointData },
+    standings,
   ] = await Promise.all([
     db.from("requests").select("*").order("created_at", { ascending: false }).limit(1000),
     db.from("profiles").select("*").order("created_at", { ascending: false }).limit(500),
     db.from("disputes").select("*").order("created_at", { ascending: false }).limit(50),
     db.from("notifications").select("*").order("created_at", { ascending: false }).limit(40),
     db.from("delivery_timeouts").select("stage, runner_id"),
+    db.from("battle_points").select("user_id, points, voided_at"),
+    battleStandings(),
   ]);
+  const battleTotals = new Map<string, number>();
+  for (const b of battlePointData ?? []) if (!b.voided_at) battleTotals.set(b.user_id, (battleTotals.get(b.user_id) ?? 0) + b.points);
+  const voidedAwards = (battlePointData ?? []).filter((b) => b.voided_at).length;
   const unboughtTimeouts = (timeouts ?? []).filter((t) => t.stage === "before_purchase").length;
   const lateTimeouts = (timeouts ?? []).filter((t) => t.stage === "after_purchase").length;
   const totalTimeouts = unboughtTimeouts + lateTimeouts;
@@ -224,6 +233,68 @@ async function Dashboard() {
                   <td className="p-3">{p.is_admin ? <span className="text-xs text-muted">admin</span> : <UserControls userId={p.id} status={p.status} />}</td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </Card>
+      </section>
+
+      <section>
+        <h2 className="mb-1 text-lg font-extrabold">Floor Battle</h2>
+        <p className="mb-3 text-sm text-muted">
+          {profiles.filter((p) => p.battle_floor).length} in the battle · {profiles.filter((p) => p.referred_by).length} signed up with an invite code · {voidedAwards}{" "}
+          awards voided. Moving someone moves their points; removing them voids their points.
+        </p>
+        <div className="mb-3 grid gap-3 md:grid-cols-2">
+          {standings.buildings.map((b) => (
+            <Card key={b.id} className="p-4">
+              <p className="mb-2 font-extrabold">{b.name}</p>
+              {b.floors.map((f) => (
+                <p key={f.id} className="flex justify-between py-0.5 text-sm">
+                  <span>
+                    #{f.rank} {f.label} <span className="text-muted">· {f.members} people</span>
+                  </span>
+                  <b>{f.score}</b>
+                </p>
+              ))}
+            </Card>
+          ))}
+        </div>
+        <Card className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-line text-xs uppercase tracking-wider text-muted">
+              <tr>
+                <th className="p-3">Name</th>
+                <th className="p-3">Dorm</th>
+                <th className="p-3">Points</th>
+                <th className="p-3">Invited by</th>
+                <th className="p-3">Floor</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {profiles.filter((p) => p.battle_floor).length === 0 ? (
+                <tr>
+                  <td className="p-3 text-muted" colSpan={5}>
+                    No one has joined yet.
+                  </td>
+                </tr>
+              ) : null}
+              {profiles
+                .filter((p) => p.battle_floor)
+                .map((p) => (
+                  <tr key={p.id}>
+                    <td className="p-3">
+                      <p className="font-semibold">{p.full_name ?? "—"}</p>
+                      <p className="text-xs text-muted">{p.email}</p>
+                    </td>
+                    <td className="p-3">{p.dorm ?? "—"}</td>
+                    <td className="p-3 font-bold">{battleTotals.get(p.id) ?? 0}</td>
+                    <td className="p-3">{p.referred_by ? names.get(p.referred_by) ?? "—" : "—"}</td>
+                    <td className="p-3">
+                      <BattleFloorControl userId={p.id} floor={p.battle_floor!} />
+                      <span className="sr-only">{battleFloor(p.battle_floor)?.name}</span>
+                    </td>
+                  </tr>
+                ))}
             </tbody>
           </table>
         </Card>
