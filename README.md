@@ -251,7 +251,7 @@ Every number the pilot might change is in `src/lib/config.ts`:
 | `DELIVERY_WINDOW_MINUTES` | 45 (warning push at 10 min left) |
 | `UNPAID_BAN_HOURS` / `AUTO_COMPLETE_HOURS` / `DISPUTE_WINDOW_HOURS` | 24 / 24 / 24 |
 | `MAX_CODE_ATTEMPTS` | 5 wrong handoff codes, then the runner uses "I got paid" |
-| `STORES`, `DROPOFF_GROUPS` | Launch stores and drop-off spots, with rough coordinates |
+| `STORES`, `DROPOFF_GROUPS` | Launch stores and drop-off spots (walking distances between them are in `src/lib/distances.ts`) |
 | `DURATIONS` | How long a request stays open: 1 hr to 6 days |
 | `RESTRICTED_WORDS` | Keyword screen for alcohol, tobacco/nicotine, Rx, cannabis, lottery |
 

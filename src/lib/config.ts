@@ -35,28 +35,26 @@ export const DISPUTE_WINDOW_HOURS = 24; // requester can report a problem this l
 export type PayMethod = "venmo" | "zelle";
 export const PAY_METHOD_LABEL: Record<PayMethod, string> = { venmo: "Venmo", zelle: "Zelle" };
 
-// Launch stores and drop-off areas, with rough coordinates for the fee's distance.
+// Launch stores and drop-off areas. Walking distances between them (for the fee) are in distances.ts.
 export type Store = {
   id: string;
   name: string;
   where: string;
-  lat: number;
-  lng: number;
   /** Campus dining: the requester orders and pays on Grubhub, the runner picks it up with their code. */
   grubhub?: boolean;
 };
 
 export const STORES: Store[] = [
-  { id: "target-shattuck", name: "Target", where: "Shattuck", lat: 37.8699, lng: -122.2681 },
-  { id: "trader-joes-shattuck", name: "Trader Joe's", where: "Shattuck", lat: 37.8718, lng: -122.2732 },
-  { id: "walgreens-telegraph", name: "Walgreens", where: "Telegraph", lat: 37.8679, lng: -122.2589 },
-  { id: "safeway-shattuck", name: "Safeway", where: "Shattuck", lat: 37.8805, lng: -122.2693 },
-  { id: "bear-market-cafe3", name: "Bear Market", where: "Cafe 3", lat: 37.8676, lng: -122.2601 },
-  { id: "cvs-telegraph", name: "CVS", where: "Telegraph", lat: 37.8685, lng: -122.2590 },
+  { id: "target-shattuck", name: "Target", where: "Shattuck" },
+  { id: "trader-joes-shattuck", name: "Trader Joe's", where: "Shattuck" },
+  { id: "walgreens-telegraph", name: "Walgreens", where: "Telegraph" },
+  { id: "safeway-shattuck", name: "Safeway", where: "Shattuck" },
+  { id: "bear-market-cafe3", name: "Bear Market", where: "Cafe 3" },
+  { id: "cvs-telegraph", name: "CVS", where: "Telegraph" },
   // Campus dining, ordered on Grubhub (Ladle & Leaf and Monsoon are in the MLK Student Union, 2495 Bancroft).
-  { id: "golden-bear-cafe", name: "Golden Bear Cafe", where: "Sproul Plaza", lat: 37.8697, lng: -122.2594, grubhub: true },
-  { id: "ladle-and-leaf", name: "Ladle & Leaf", where: "MLK Student Union", lat: 37.869, lng: -122.2597, grubhub: true },
-  { id: "monsoon-kitchens", name: "Monsoon Kitchens", where: "MLK Student Union", lat: 37.869, lng: -122.2597, grubhub: true },
+  { id: "golden-bear-cafe", name: "Golden Bear Cafe", where: "Sproul Plaza", grubhub: true },
+  { id: "ladle-and-leaf", name: "Ladle & Leaf", where: "MLK Student Union", grubhub: true },
+  { id: "monsoon-kitchens", name: "Monsoon Kitchens", where: "MLK Student Union", grubhub: true },
 ];
 
 /** Stores the runner shops at with their own money. */
@@ -78,55 +76,50 @@ export function getStore(id: string): Store | undefined {
   return STORES.find((s) => s.id === id);
 }
 
-// Drop-off locations, grouped for the pickers. Each has rough coordinates for
-// the fee's distance (approximate: good to a block or so).
-type Spot = { name: string; lat: number; lng: number };
+// Drop-off locations, grouped for the pickers.
+type Spot = { name: string };
 
 export const DROPOFF_GROUPS: { name: string; spots: Spot[] }[] = [
   {
     name: "Residence halls",
     spots: [
-      { name: "Unit 1", lat: 37.8673, lng: -122.2547 },
-      { name: "Unit 2", lat: 37.8659, lng: -122.2551 },
-      { name: "Unit 3", lat: 37.8669, lng: -122.261 },
-      { name: "Blackwell Hall", lat: 37.8686, lng: -122.2622 },
-      { name: "Martinez Commons", lat: 37.8661, lng: -122.2563 },
-      { name: "Anchor House", lat: 37.8679, lng: -122.265 },
-      { name: "Foothill", lat: 37.8755, lng: -122.256 },
-      { name: "Stern Hall", lat: 37.8762, lng: -122.2585 },
-      { name: "Bowles Hall", lat: 37.8727, lng: -122.253 },
-      { name: "Clark Kerr", lat: 37.8641, lng: -122.249 },
+      { name: "Unit 1" },
+      { name: "Unit 2" },
+      { name: "Unit 3" },
+      { name: "Blackwell Hall" },
+      { name: "Martinez Commons" },
+      { name: "Anchor House" },
+      { name: "Foothill" },
+      { name: "Stern Hall" },
+      { name: "Bowles Hall" },
+      { name: "Clark Kerr" },
     ],
   },
   {
     name: "Apartments & neighborhoods",
     spots: [
-      { name: "Southside apartments", lat: 37.8665, lng: -122.2585 },
-      { name: "Northside apartments", lat: 37.8765, lng: -122.2605 },
-      { name: "Downtown apartments", lat: 37.8705, lng: -122.2685 },
-      { name: "Elmwood / Clark Kerr area", lat: 37.86, lng: -122.2525 },
+      { name: "Southside apartments" },
+      { name: "Northside apartments" },
+      { name: "Downtown apartments" },
+      { name: "Elmwood / Clark Kerr area" },
     ],
   },
   {
     name: "Campus spots",
     spots: [
-      { name: "Sproul Plaza", lat: 37.8694, lng: -122.2591 },
-      { name: "MLK Student Union", lat: 37.869, lng: -122.2597 },
-      { name: "Moffitt Library", lat: 37.8726, lng: -122.2608 },
-      { name: "Doe Library", lat: 37.8722, lng: -122.2594 },
-      { name: "Memorial Glade", lat: 37.8729, lng: -122.2592 },
-      { name: "Crossroads", lat: 37.8667, lng: -122.2563 },
-      { name: "Cafe 3", lat: 37.8675, lng: -122.2602 },
+      { name: "Sproul Plaza" },
+      { name: "MLK Student Union" },
+      { name: "Moffitt Library" },
+      { name: "Doe Library" },
+      { name: "Memorial Glade" },
+      { name: "Crossroads" },
+      { name: "Cafe 3" },
     ],
   },
 ];
 
 /** Every drop-off location, in picker order. */
 export const LAUNCH_ZONES = DROPOFF_GROUPS.flatMap((g) => g.spots.map((s) => s.name));
-
-export const ZONE_COORDS: Record<string, { lat: number; lng: number }> = Object.fromEntries(
-  DROPOFF_GROUPS.flatMap((g) => g.spots.map((s) => [s.name, { lat: s.lat, lng: s.lng }])),
-);
 
 // "Where you live", asked at sign-up: the halls and apartment areas above,
 // plus a catch-all. It becomes the default drop-off when it's one of them.
