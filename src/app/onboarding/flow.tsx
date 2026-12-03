@@ -1,19 +1,20 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Check, Smartphone } from "lucide-react";
 import { acceptTerms, markHomeScreenDone, saveProfile } from "@/app/actions";
 import { InstallGuide, useInstallState } from "@/components/install-guide";
-import { Logo } from "@/components/logo";
+import { Logo, LogoMark } from "@/components/logo";
 import { PayAccountFields } from "@/components/pay-accounts";
 import { PushButton } from "@/components/push-button";
 import { ComboSelect } from "@/components/combobox";
 import { FloorPicker, JoinCelebration } from "@/components/floor-battle";
 import { Button, Card, Checkbox, ErrorText, Input, Label } from "@/components/ui";
-import { DROPOFF_GROUPS, UNPAID_BAN_HOURS } from "@/lib/config";
+import { DROPOFF_GROUPS, FOUNDING_MEMBERS, UNPAID_BAN_HOURS } from "@/lib/config";
 import { REPORTABLE } from "@/lib/legal";
 
 const DORM_OPTIONS = [
@@ -204,6 +205,11 @@ function TermsStep() {
   const router = useRouter();
   const [agreed, setAgreed] = useState(false);
   const [pending, start] = useTransition();
+  const [founding, setFounding] = useState<number | null>(null);
+
+  const goHome = useCallback(() => router.replace("/wishlist"), [router]);
+
+  if (founding != null) return <FoundingWelcome number={founding} onDone={goHome} />;
 
   return (
     <div className="space-y-5">
@@ -247,12 +253,58 @@ function TermsStep() {
         onClick={() =>
           start(async () => {
             const r = await acceptTerms();
-            if (r.ok) router.replace("/wishlist");
+            if (!r.ok) return;
+            const n = r.data?.memberNumber;
+            if (n != null && n <= FOUNDING_MEMBERS) setFounding(n);
+            else router.replace("/wishlist");
           })
         }
       >
         Start using Dart
       </Button>
     </div>
+  );
+}
+
+const FOUNDING_SECONDS = 7;
+
+/**
+ * End of sign-up: "you're a founding member", then on to the home list.
+ * Rendered on <body>: the animated step wrapper would otherwise trap a fixed overlay.
+ */
+function FoundingWelcome({ number, onDone }: { number: number; onDone: () => void }) {
+  useEffect(() => {
+    const t = setTimeout(onDone, FOUNDING_SECONDS * 1000);
+    return () => clearTimeout(t);
+  }, [onDone]);
+
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Founding member" className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-b from-lime-100 via-lime-50 to-white px-8 text-center">
+      <div className="animate-pop">
+        <LogoMark size={64} />
+      </div>
+      <p className="animate-rise mt-8 text-xs font-extrabold uppercase tracking-[0.25em] text-lime-700 [animation-delay:0.2s]">Welcome to Dart</p>
+      <h1 className="animate-rise mt-3 text-4xl font-black leading-tight tracking-tight text-ink [animation-delay:0.3s]">
+        You&apos;re a
+        <br />
+        founding member
+      </h1>
+      <p className="animate-rise mt-5 inline-flex items-center rounded-full bg-white px-4 py-1.5 text-sm font-extrabold text-action shadow-card ring-1 ring-line [animation-delay:0.45s]">
+        Member #{number}
+      </p>
+      <p className="animate-rise mt-5 max-w-xs text-muted [animation-delay:0.55s]">
+        One of the first {FOUNDING_MEMBERS} Berkeley students on Dart. Thanks for being early.
+      </p>
+
+      <div className="pb-safe absolute inset-x-0 bottom-0 px-8 pb-10">
+        <div className="mx-auto h-1 max-w-xs overflow-hidden rounded-full bg-lime-200">
+          <div className="animate-grow-x h-full rounded-full bg-action" style={{ animationDuration: `${FOUNDING_SECONDS}s`, animationTimingFunction: "linear" }} />
+        </div>
+        <button type="button" onClick={onDone} className="mt-4 text-sm font-bold text-muted hover:text-ink">
+          Continue
+        </button>
+      </div>
+    </div>,
+    document.body,
   );
 }

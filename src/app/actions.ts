@@ -74,12 +74,23 @@ export async function savePayAccounts(input: { venmo: string; zelle: string }): 
   return done({ ok: true });
 }
 
-export async function acceptTerms(): Promise<ActionResult> {
+/**
+ * Last sign-up step. Returns their member number (1st, 2nd... to finish signing
+ * up) for the founding-member welcome. No refresh: the sign-up page would
+ * redirect to the home list before the welcome shows; the client goes there itself.
+ */
+export async function acceptTerms(): Promise<ActionResult<{ memberNumber: number | null }>> {
   const userId = await requireUser();
-  await admin().from("profiles").update({ tos_accepted_at: new Date().toISOString() }).eq("id", userId);
+  const db = admin();
+  // Only the first tap sets the time, so a double tap can't change their number.
+  await db.from("profiles").update({ tos_accepted_at: new Date().toISOString() }).eq("id", userId).is("tos_accepted_at", null);
   // Sign-up finished: a Floor Battle member's +10 for joining counts now.
   await battle.awardRegistration(userId).catch((e) => console.error("battle registration award failed", e));
-  return done({ ok: true });
+  const { data: me } = await db.from("profiles").select("tos_accepted_at").eq("id", userId).single();
+  const { count } = me?.tos_accepted_at
+    ? await db.from("profiles").select("id", { count: "exact", head: true }).not("tos_accepted_at", "is", null).lte("tos_accepted_at", me.tos_accepted_at)
+    : { count: null };
+  return { ok: true, data: { memberNumber: count ?? null } };
 }
 
 /** "Are you in the Floor Battle?": a floor id, or null for no. Plus an optional invite code at sign-up. */

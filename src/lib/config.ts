@@ -33,6 +33,9 @@ export const AUTO_COMPLETE_HOURS = 24; // requester says they paid, runner never
 export const MAX_CODE_ATTEMPTS = 5; // wrong handoff codes before the runner has to use "I got paid"
 export const DISPUTE_WINDOW_HOURS = 24; // requester can report a problem this long after completion
 
+// The first this-many people to finish signing up are founding members (welcome screen at the end of sign-up).
+export const FOUNDING_MEMBERS = 200;
+
 export type PayMethod = "venmo" | "zelle";
 export const PAY_METHOD_LABEL: Record<PayMethod, string> = { venmo: "Venmo", zelle: "Zelle" };
 
