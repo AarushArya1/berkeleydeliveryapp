@@ -6,12 +6,12 @@
 // Dart takes no fee during the early MVP.
 // Typical Telegraph -> dorm run (0.1-0.5 mi, $10-$30): $2.50-$3.50.
 export const RUNNER_FEE = {
-  baseCents: 150,
-  perMileCents: 100, // walking miles, from distances.ts
-  shareOfItems: 0.05, // of the max item price
+  baseCents: 200,
+  perMileCents: 50, // walking miles, from distances.ts
+  shareOfItems: 0.02, // of the max item price
   roundToCents: 25,
   minCents: 250,
-  maxCents: 550, // the longest trip (Elmwood -> Safeway, $30) comes to $5.25
+  maxCents: 350, // every order lands between $2.50 and $3.50
 };
 
 export const LIMITS = {

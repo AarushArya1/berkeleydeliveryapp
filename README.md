@@ -257,7 +257,7 @@ Every number the pilot might change is in `src/lib/config.ts`:
 
 | Setting | Current value |
 | --- | --- |
-| `RUNNER_FEE` | $1.50 + $1/walking mile + 5% of max price, rounded up to 25¢, clamped to $2.50–$5.50 (typical Telegraph → dorm run: $2.50–$3.50) |
+| `RUNNER_FEE` | $2 + 50¢/walking mile + 2% of max price, rounded up to 25¢, clamped to $2.50–$3.50 |
 | `LIMITS` | Orders $10–$30 in items |
 | `RUNNER_BUDGET` | Runner's per-order max, $10–$30 in $5 steps (default $30) |
 | `DELIVERY_WINDOW_MINUTES` | 45 (warning push at 10 min left) |
