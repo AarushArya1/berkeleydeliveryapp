@@ -3,9 +3,9 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { ArrowLeft, Lock, MapPin, NotebookPen, Star, Ticket } from "lucide-react";
-import { StoreAvatar } from "@/components/order-bits";
+import { OrderStoreAvatar } from "@/components/order-bits";
 import { Button, Card } from "@/components/ui";
-import { getStore, isGrubhub } from "@/lib/config";
+import { getStore, isGrubhub, requestStores, storeChoiceOpen, storeNames } from "@/lib/config";
 import { shortDate } from "@/lib/format";
 import type { ActionResult, DartRequest } from "@/lib/types";
 import type { Counterpart } from "./page";
@@ -35,13 +35,14 @@ export function BackLink({ href, label }: { href: string; label: string }) {
 
 export function OrderHeader({ req }: { req: DartRequest }) {
   const store = getStore(req.store);
+  const choice = storeChoiceOpen(req);
   return (
     <div className="flex items-center gap-3.5">
-      <StoreAvatar storeId={req.store} size={52} />
+      <OrderStoreAvatar req={req} size={52} />
       <div>
-        <p className="text-lg font-extrabold leading-tight">{store?.name ?? req.store}</p>
+        <p className="text-lg font-extrabold leading-tight">{choice ? storeNames(requestStores(req)) : (store?.name ?? req.store)}</p>
         <p className="text-sm text-muted">
-          {store?.where} → {req.dropoff_zone}
+          {choice ? "Any of these" : store?.where} → {req.dropoff_zone}
         </p>
         <p className="text-xs text-muted" suppressHydrationWarning>
           Requested {shortDate(req.created_at)}

@@ -14,7 +14,9 @@ export function runnerFeeCents(maxItemCents: number, miles: number) {
   return Math.min(f.maxCents, Math.max(f.minCents, rounded));
 }
 
-export function quote(maxItemCents: number, storeId: string, zone: string) {
-  const miles = deliveryMiles(storeId, zone);
+/** With several stores to choose from, the fee assumes the farthest one, so the runner is never short. */
+export function quote(maxItemCents: number, storeId: string | string[], zone: string) {
+  const ids = Array.isArray(storeId) ? storeId : [storeId];
+  const miles = Math.max(...ids.map((id) => deliveryMiles(id, zone)));
   return { miles, runnerFeeCents: runnerFeeCents(maxItemCents, miles) };
 }

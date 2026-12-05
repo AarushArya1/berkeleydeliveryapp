@@ -1,20 +1,36 @@
 import clsx from "clsx";
-import { getStore } from "@/lib/config";
+import { getStore, requestStores, storeChoiceOpen, storeNames } from "@/lib/config";
+import type { DartRequest } from "@/lib/types";
 import { money } from "@/lib/format";
 import type { RequestStatus } from "@/lib/types";
 
-export function StoreAvatar({ storeId, size = 44 }: { storeId: string; size?: number }) {
+/** `more`: how many other stores the order could also be bought at. */
+export function StoreAvatar({ storeId, size = 44, more = 0 }: { storeId: string; size?: number; more?: number }) {
   const store = getStore(storeId);
   const letters = (store?.name ?? "?").replace(/[^A-Za-z ]/g, "").split(" ").map((w) => w[0]).join("").slice(0, 2);
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center rounded-2xl bg-lime-100 font-extrabold text-lime-900"
+      className="relative inline-flex shrink-0 items-center justify-center rounded-2xl bg-lime-100 font-extrabold text-lime-900"
       style={{ width: size, height: size, fontSize: size * 0.34 }}
       aria-hidden
     >
       {letters}
+      {more > 0 ? (
+        <span className="absolute -bottom-1 -right-1 rounded-full bg-ink px-1.5 py-px text-[10px] font-extrabold leading-4 text-lime-300 ring-2 ring-white">+{more}</span>
+      ) : null}
     </span>
   );
+}
+
+/** Avatar for an order: while several stores are still on the table, shows how many more. */
+export function OrderStoreAvatar({ req, size }: { req: DartRequest; size?: number }) {
+  const open = storeChoiceOpen(req);
+  return <StoreAvatar storeId={req.store} size={size} more={open ? requestStores(req).length - 1 : 0} />;
+}
+
+/** Where an order is bought: "Target · Shattuck", or "Target, CVS or Walgreens" while the runner hasn't picked yet. */
+export function orderStoreLabel(req: DartRequest) {
+  return storeChoiceOpen(req) ? storeNames(requestStores(req)) : storeLabel(req.store);
 }
 
 export function storeLabel(storeId: string) {

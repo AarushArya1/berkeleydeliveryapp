@@ -48,7 +48,10 @@ export type DartRequest = {
   requester_id: string;
   items: string;
   notes: string | null;
+  /** The store it's bought at. With several options, the runner's pick once claimed. */
   store: string;
+  /** Every store the requester is OK with, when more than one (migration 0009). */
+  store_options?: string[] | null;
   dropoff_zone: string;
   max_price_cents: number;
   /** Estimated at posting (from the max price); final once the receipt is in (from the real price). */

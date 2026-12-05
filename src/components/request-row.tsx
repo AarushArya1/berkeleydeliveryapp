@@ -5,7 +5,7 @@ import { orderTimes, timeSince } from "@/lib/order-times";
 import { owesRunner } from "@/lib/pay";
 import { itemsInline } from "@/lib/items";
 import type { DartRequest } from "@/lib/types";
-import { StatusPill, StoreAvatar, storeLabel } from "./order-bits";
+import { OrderStoreAvatar, StatusPill, orderStoreLabel } from "./order-bits";
 import { ClockTime, TimeLeft } from "./time-left";
 import { Card } from "./ui";
 
@@ -19,7 +19,7 @@ export function RequestRow({ req, as }: { req: DartRequest; as: "requester" | "r
   else if (owesRunner(req)) meta = as === "requester" ? <>You owe {money(req.charged_cents)}</> : <>Owed {money(req.charged_cents)}</>;
   else if (req.completed_at && req.charged_cents != null && as === "requester") meta = <>Paid {money(req.charged_cents)}</>;
   else if (as === "runner" && req.status === "completed") meta = <>Earned {money(req.runner_fee_cents)}</>;
-  else meta = storeLabel(req.store);
+  else meta = orderStoreLabel(req);
 
   // Everything after "Requested" is shown as a time on the same day as the request.
   const [requested, ...later] = orderTimes(req);
@@ -27,7 +27,7 @@ export function RequestRow({ req, as }: { req: DartRequest; as: "requester" | "r
   return (
     <Link href={`/orders/${req.id}`} className="block">
       <Card className="flex items-center gap-3.5 p-4 transition-colors active:bg-lime-25">
-        <StoreAvatar storeId={req.store} />
+        <OrderStoreAvatar req={req} />
         <div className="min-w-0 flex-1">
           <p className="line-clamp-1 font-bold text-ink">{itemsInline(req.items)}</p>
           <p className="mt-0.5 truncate text-sm text-muted">{meta}</p>

@@ -18,6 +18,7 @@ import {
   UNPAID_BAN_HOURS,
   findRestricted,
   getStore,
+  requestStores,
   runnerBudgetCents,
   type PayMethod,
 } from "./config";
@@ -95,6 +96,8 @@ export type NewRequestInput = {
   items: string;
   notes: string;
   store: string;
+  /** "Any of these": several shops (not Grubhub). The first one also goes in `store`. */
+  stores?: string[];
   zone: string;
   spot: string;
   /** Ignored for Grubhub pickups, which are prepaid (max 0). */
@@ -121,8 +124,11 @@ export async function createRequest(userId: string, input: NewRequestInput): Pro
   if (restricted) return fail(`"${restricted}" can't be requested. Alcohol, tobacco, vapes, prescription drugs and age-restricted items aren't allowed.`);
   if (!input.restrictedAck) return fail("Confirm there are no restricted items");
   if (!input.payAck) return fail("Agree to pay your runner at handoff");
-  if (!getStore(input.store)) return fail("Pick a store");
-  const grubhub = isGrubhub(input.store);
+  const stores = [...new Set(input.stores?.length ? input.stores : [input.store])];
+  if (!stores.length || !stores.every((id) => getStore(id))) return fail("Pick a store");
+  if (stores.length > 1 && stores.some(isGrubhub)) return fail("Campus dining orders are for one spot only");
+  const store = stores[0];
+  const grubhub = isGrubhub(store);
   const grubhubCode = normalizeGrubhubCode(input.grubhubCode ?? "");
   if (grubhub && (grubhubCode.length < GRUBHUB_CODE.minLength || grubhubCode.length > GRUBHUB_CODE.maxLength)) {
     return fail("Add your Grubhub order code so your runner can pick it up");
@@ -135,7 +141,7 @@ export async function createRequest(userId: string, input: NewRequestInput): Pro
   if (max > LIMITS.launchMaxCents) return fail(`Max price is capped at ${money(LIMITS.launchMaxCents)} during launch`);
   if (!DURATIONS.some((d) => d.hours === input.durationHours)) return fail("Pick how long the request stays open");
 
-  const q = quote(max, input.store, input.zone);
+  const q = quote(max, stores, input.zone);
   const db = admin();
   const { data: req, error } = await db
     .from("requests")
@@ -143,7 +149,9 @@ export async function createRequest(userId: string, input: NewRequestInput): Pro
       requester_id: userId,
       items,
       notes: notes || null,
-      store: input.store,
+      store,
+      // Only sent for several stores, so single-store orders work without migration 0009.
+      ...(stores.length > 1 ? { store_options: stores } : {}),
       dropoff_zone: input.zone,
       max_price_cents: max,
       runner_fee_cents: q.runnerFeeCents,
@@ -171,7 +179,7 @@ export async function createRequest(userId: string, input: NewRequestInput): Pro
 // Runner: claim / release
 // ---------------------------------------------------------------------------
 
-export async function claimRequest(runnerId: string, requestId: string, etaMinutes: number): Promise<ActionResult> {
+export async function claimRequest(runnerId: string, requestId: string, etaMinutes: number, storeId?: string): Promise<ActionResult> {
   const runner = await getProfile(runnerId);
   const blocked = requireActive(runner);
   if (blocked) return fail(blocked);
@@ -181,6 +189,10 @@ export async function claimRequest(runnerId: string, requestId: string, etaMinut
   const req = await getRequest(requestId);
   if (!req || req.status !== "open" || new Date(req.expires_at) <= new Date()) return fail("This request is no longer open");
   if (req.requester_id === runnerId) return fail("You can't claim your own request");
+  // Several stores listed: the runner says which one they're going to.
+  const options = requestStores(req);
+  const store = options.length > 1 ? storeId : req.store;
+  if (!store || !options.includes(store)) return fail("Pick the store you're going to");
   const budget = runnerBudgetCents(runner!);
   if (req.max_price_cents > budget) return fail(`This order could cost up to ${money(req.max_price_cents)}, over your ${money(budget)} max. Raise your max on the Run tab to claim it.`);
 
@@ -199,6 +211,7 @@ export async function claimRequest(runnerId: string, requestId: string, etaMinut
     .update({
       status: "claimed",
       runner_id: runnerId,
+      store,
       claimed_at: new Date(now).toISOString(),
       eta_at: eta,
       deliver_by: deliverBy,
@@ -220,7 +233,7 @@ export async function claimRequest(runnerId: string, requestId: string, etaMinut
   inBackground(() =>
     sendSms(
       order.requester_id,
-      `Dart: ${who} claimed your request (${shortItems(order.items)}) and expects to arrive around ${clockTime(eta)}. At handoff, pay them ${isGrubhub(order.store) ? `the ${money(order.runner_fee_cents)} runner fee` : `the receipt total + ${money(order.runner_fee_cents)}`} by Venmo or Zelle, then give them your 4-digit code (in the app).`,
+      `Dart: ${who} claimed your request (${shortItems(order.items)})${options.length > 1 ? ` from ${getStore(store)?.name}` : ""} and expects to arrive around ${clockTime(eta)}. At handoff, pay them ${isGrubhub(order.store) ? `the ${money(order.runner_fee_cents)} runner fee` : `the receipt total + ${money(order.runner_fee_cents)}`} by Venmo or Zelle, then give them your 4-digit code (in the app).`,
       order.id,
     ),
   );

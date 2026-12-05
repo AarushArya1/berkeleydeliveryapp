@@ -4,7 +4,7 @@ import { useState } from "react";
 import { AlarmClock, BadgeCheck, HandCoins, Route, ShoppingBag, Wallet } from "lucide-react";
 import { claim } from "@/app/actions";
 import { Button, ButtonLink, Card, Chip, ErrorText, Notice } from "@/components/ui";
-import { DELIVERY_WINDOW_MINUTES, ETA_OPTIONS, PAY_METHOD_LABEL, getStore, type PayMethod } from "@/lib/config";
+import { DELIVERY_WINDOW_MINUTES, ETA_OPTIONS, PAY_METHOD_LABEL, getStore, requestStores, storeNames, type PayMethod } from "@/lib/config";
 import { money } from "@/lib/format";
 import type { DartRequest } from "@/lib/types";
 import { BackLink, ItemsCard, OrderHeader, useAction } from "./bits";
@@ -28,6 +28,10 @@ export function ProspectView({
   myMethods: PayMethod[];
 }) {
   const [eta, setEta] = useState<number | null>(null);
+  // Several stores listed: the runner says which one they're going to.
+  const options = requestStores(req);
+  const multi = options.length > 1;
+  const [pick, setPick] = useState<string | null>(multi ? null : req.store);
   const { pending, error, run } = useAction();
   const store = getStore(req.store);
   const open = req.status === "open" && new Date(req.expires_at) > new Date();
@@ -47,7 +51,7 @@ export function ProspectView({
         ) : (
           <Fact icon={<ShoppingBag className="size-5" />} value={money(req.max_price_cents)} label="You front, at most" />
         )}
-        <Fact icon={<Route className="size-5" />} value={req.distance_miles != null ? `~${req.distance_miles} mi` : "—"} label="Store → drop-off" />
+        <Fact icon={<Route className="size-5" />} value={req.distance_miles != null ? `~${req.distance_miles} mi` : "—"} label={multi ? "Farthest store → drop-off" : "Store → drop-off"} />
       </Card>
 
       <Notice tone="lime">
@@ -61,7 +65,7 @@ export function ProspectView({
             </span>
           ) : (
           <span>
-            You buy it at {store ? `${store.name} ${store.where}` : "the store"} with your own money (up to {money(req.max_price_cents)}) and
+            You buy it at {multi ? `whichever you pick of ${storeNames(options)}` : store ? `${store.name} ${store.where}` : "the store"} with your own money (up to {money(req.max_price_cents)}) and
             send a photo of the receipt with its total. Your exact fee is set from the real price (up to {money(req.runner_fee_cents)}). The requester
             confirms the receipt, then at handoff pays you both with {theirs || "Venmo or Zelle"} and gives you their 4-digit code.
           </span>
@@ -103,6 +107,23 @@ export function ProspectView({
               store or already there.
             </p>
           </div>
+          {multi ? (
+            <>
+              <p className="font-bold">Which store are you going to?</p>
+              <p className="-mt-2 text-sm text-muted">The requester is fine with any of these.</p>
+              <div className="flex flex-wrap gap-2">
+                {options.map((id) => {
+                  const s = getStore(id);
+                  return (
+                    <Chip key={id} selected={pick === id} onClick={() => setPick(id)}>
+                      {s?.name ?? id}
+                      {s?.where ? <span className="font-medium opacity-70"> · {s.where}</span> : null}
+                    </Chip>
+                  );
+                })}
+              </div>
+            </>
+          ) : null}
           <p className="font-bold">When will you be at {req.dropoff_zone}?</p>
           <div className="flex flex-wrap gap-2">
             {ETA_OPTIONS.map((o) => (
@@ -112,7 +133,7 @@ export function ProspectView({
             ))}
           </div>
           <ErrorText>{error}</ErrorText>
-          <Button full size="lg" disabled={eta == null} loading={pending} onClick={() => run(() => claim(req.id, eta!))}>
+          <Button full size="lg" disabled={eta == null || !pick} loading={pending} onClick={() => run(() => claim(req.id, eta!, pick!))}>
             Claim · starts {DELIVERY_WINDOW_MINUTES}-min clock
           </Button>
         </Card>

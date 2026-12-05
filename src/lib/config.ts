@@ -82,6 +82,22 @@ export function getStore(id: string): Store | undefined {
   return STORES.find((s) => s.id === id);
 }
 
+/** The stores an order can be bought at: one, or any of several the requester listed. */
+export function requestStores(req: { store: string; store_options?: string[] | null }): string[] {
+  return req.store_options?.length ? req.store_options : [req.store];
+}
+
+/** True while no runner has picked one of several stores yet. */
+export function storeChoiceOpen(req: { store: string; status: string; store_options?: string[] | null }) {
+  return req.status === "open" && (req.store_options?.length ?? 0) > 1;
+}
+
+/** "Target", "Target or CVS", "Target, Walgreens or CVS". */
+export function storeNames(ids: string[]) {
+  const names = ids.map((id) => getStore(id)?.name ?? id);
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+}
+
 // Drop-off locations, grouped for the pickers.
 type Spot = { name: string };
 

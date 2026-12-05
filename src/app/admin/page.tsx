@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Logo } from "@/components/logo";
-import { StatusPill, storeLabel } from "@/components/order-bits";
+import { StatusPill, orderStoreLabel } from "@/components/order-bits";
 import { Card, PageSkeleton } from "@/components/ui";
 import { getMember } from "@/lib/auth";
 import { owesRunner } from "@/lib/pay";
@@ -338,7 +338,7 @@ function OrderTable({ rows, names, empty }: { rows: DartRequest[]; names: Map<st
             <span className="rounded-full bg-danger-soft px-2.5 py-1 text-xs font-bold text-danger">Past 45 min</span>
           ) : null}
           <span className="min-w-0 flex-1 truncate font-semibold">{itemsInline(r.items)}</span>
-          <span className="text-muted">{storeLabel(r.store)} → {r.dropoff_zone}</span>
+          <span className="text-muted">{orderStoreLabel(r)} → {r.dropoff_zone}</span>
           <span className="text-muted">
             {names.get(r.requester_id)}
             {r.runner_id ? ` → ${names.get(r.runner_id)}` : ""}

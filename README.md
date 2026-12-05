@@ -96,6 +96,7 @@ In the Supabase dashboard → **SQL Editor**, run each file in `supabase/migrati
 | `0006_receipt_first.sql` | Receipt photo + total first; final fee computed from the receipt |
 | `0007_grubhub_pickup.sql` | Grubhub pickups from campus dining: private pickup code, $0 max price for prepaid orders |
 | `0008_floor_battle.sql` | Floor Battle: floor, invite code and inviter on profiles; the `battle_points` ledger |
+| `0009_multi_store.sql` | `store_options` on requests: "any of these stores" orders (the runner picks one when claiming) |
 
 (Or link the project and run `supabase db push` with the Supabase CLI.)
 

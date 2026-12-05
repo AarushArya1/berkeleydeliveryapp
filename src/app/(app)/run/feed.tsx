@@ -5,11 +5,11 @@ import { useClientValue } from "@/lib/use-client-value";
 import Link from "next/link";
 import clsx from "clsx";
 import { Home, MapPin, Store } from "lucide-react";
-import { StoreAvatar } from "@/components/order-bits";
+import { OrderStoreAvatar } from "@/components/order-bits";
 import { TimeLeft } from "@/components/time-left";
 import { ComboMulti } from "@/components/combobox";
 import { Card, EmptyState } from "@/components/ui";
-import { DROPOFF_GROUPS, LAUNCH_ZONES, STORES, getStore } from "@/lib/config";
+import { DROPOFF_GROUPS, LAUNCH_ZONES, STORES, getStore, requestStores, storeNames } from "@/lib/config";
 import { money } from "@/lib/format";
 import { itemsInline } from "@/lib/items";
 import type { DartRequest } from "@/lib/types";
@@ -70,9 +70,10 @@ export function Feed({
   const zoneOrder = [...homeZones, ...LAUNCH_ZONES.filter((z) => !homeZones.includes(z))];
   const inZone = (r: DartRequest) => zones.length === 0 || zones.includes(r.dropoff_zone);
   const counts: Record<string, number> = {};
-  for (const r of requests) if (inZone(r)) counts[r.store] = (counts[r.store] ?? 0) + 1;
+  // An "any of these stores" order counts under each store it lists.
+  for (const r of requests) if (inZone(r)) for (const id of requestStores(r)) counts[id] = (counts[id] ?? 0) + 1;
 
-  const shown = requests.filter((r) => (stores.length === 0 || stores.includes(r.store)) && inZone(r));
+  const shown = requests.filter((r) => (stores.length === 0 || requestStores(r).some((id) => stores.includes(id))) && inZone(r));
 
   return (
     <div className="mt-6">
@@ -147,11 +148,12 @@ function FilterLabel({
 
 function FeedCard({ req }: { req: DartRequest }) {
   const store = getStore(req.store);
+  const options = requestStores(req);
   return (
     <Link href={`/orders/${req.id}`} className="block">
       <Card className="animate-rise p-4 transition-colors active:bg-lime-25">
         <div className="flex items-start gap-3.5">
-          <StoreAvatar storeId={req.store} />
+          <OrderStoreAvatar req={req} />
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
               <p className="line-clamp-2 font-bold leading-snug text-ink">{itemsInline(req.items)}</p>
@@ -160,7 +162,7 @@ function FeedCard({ req }: { req: DartRequest }) {
               </span>
             </div>
             <p className="mt-1.5 text-sm text-muted">
-              {store?.name} · {store?.where} → <span className="font-semibold text-ink">{req.dropoff_zone}</span>
+              {options.length > 1 ? `Any of ${storeNames(options)}` : `${store?.name} · ${store?.where}`} → <span className="font-semibold text-ink">{req.dropoff_zone}</span>
             </p>
             <p className="mt-1 text-xs text-muted">
               {store?.grubhub ? "Grubhub pickup, prepaid" : <>You front up to {money(req.max_price_cents)}</>}

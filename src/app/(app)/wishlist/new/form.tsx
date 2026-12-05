@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import clsx from "clsx";
-import { ChevronDown, DoorClosed, HandCoins, Lock, Minus, Plus, Ticket } from "lucide-react";
+import { Check, ChevronDown, DoorClosed, HandCoins, Lock, Minus, Plus, Ticket } from "lucide-react";
 import { postRequest } from "@/app/actions";
 import { PriceBreakdown } from "@/components/order-bits";
 import { ComboSelect } from "@/components/combobox";
@@ -53,7 +53,9 @@ export function NewRequestForm({
   const [draft, setDraft] = useState("");
   const [notes, setNotes] = useState("");
   const [showNotes, setShowNotes] = useState(false);
-  const [store, setStore] = useState<string>("");
+  // Shops: one or several ("any of these"). Campus dining: exactly one, instead of shops.
+  const [shops, setShops] = useState<string[]>([]);
+  const [dining, setDining] = useState("");
   const [grubhubCode, setGrubhubCode] = useState("");
   const [maxDollars, setMaxDollars] = useState(20);
   const [zone, setZone] = useState(defaultZone);
@@ -69,10 +71,11 @@ export function NewRequestForm({
   const tooLong = items.length > 500;
   const restricted = useMemo(() => findRestricted(`${items}\n${notes}`), [items, notes]);
   // Campus dining: ordered and paid on Grubhub first, so the runner fronts nothing and only needs the code.
-  const grubhub = Boolean(store) && isGrubhub(store);
+  const grubhub = Boolean(dining) && isGrubhub(dining);
+  const store = dining || shops[0] || "";
   const codeOk = normalizeGrubhubCode(grubhubCode).length >= GRUBHUB_CODE.minLength;
   const itemsCents = grubhub ? 0 : maxDollars * 100;
-  const fee = store && zone ? quote(itemsCents, store, zone) : null;
+  const fee = store && zone ? quote(itemsCents, grubhub ? dining : shops, zone) : null;
   const ready = items.trim().length >= 3 && !tooLong && store && (!grubhub || codeOk) && zone && spot.trim().length >= 2 && ack && payAck && !restricted;
   const methods = payMethods.map((m) => PAY_METHOD_LABEL[m]).join(" or ");
 
@@ -84,6 +87,7 @@ export function NewRequestForm({
         items,
         notes,
         store,
+        stores: grubhub ? undefined : shops,
         zone,
         spot,
         maxPriceCents: itemsCents,
@@ -137,31 +141,46 @@ export function NewRequestForm({
         </section>
 
         <section>
-          <Label>Store</Label>
+          <Label hint={shops.length > 1 ? `Any of ${shops.length}` : undefined}>Store</Label>
+          <p className="-mt-1 mb-3 text-sm text-muted">Pick one, or a few if any of them works. Your runner chooses, and you pay what the receipt says.</p>
           <div className="grid grid-cols-2 gap-2.5">
-            {SHOP_STORES.map((s) => (
-              <button
-                type="button"
-                key={s.id}
-                onClick={() => setStore(s.id)}
-                aria-pressed={store === s.id}
-                className={clsx(
-                  "rounded-2xl border px-3.5 py-3 text-left transition-colors",
-                  store === s.id ? "border-action bg-action-soft ring-2 ring-action/20" : "border-line bg-white hover:bg-lime-25",
-                )}
-              >
-                <p className="font-bold leading-tight">{s.name}</p>
-                <p className="text-xs text-muted">{s.where}</p>
-              </button>
-            ))}
+            {SHOP_STORES.map((s) => {
+              const on = shops.includes(s.id);
+              return (
+                <button
+                  type="button"
+                  key={s.id}
+                  onClick={() => {
+                    setDining("");
+                    setShops((cur) => (on ? cur.filter((id) => id !== s.id) : [...cur, s.id]));
+                  }}
+                  aria-pressed={on}
+                  className={clsx(
+                    "relative rounded-2xl border px-3.5 py-3 text-left transition-colors",
+                    on ? "border-action bg-action-soft ring-2 ring-action/20" : "border-line bg-white hover:bg-lime-25",
+                  )}
+                >
+                  <p className="pr-5 font-bold leading-tight">{s.name}</p>
+                  <p className="text-xs text-muted">{s.where}</p>
+                  {on ? (
+                    <span className="absolute right-2.5 top-2.5 flex size-5 items-center justify-center rounded-full bg-action text-white">
+                      <Check className="size-3.5" strokeWidth={3} />
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
           </div>
           <label htmlFor="dining" className="mb-2 mt-4 block text-xs font-bold text-muted">
             Or campus dining, ordered on Grubhub
           </label>
           <Select
             id="dining"
-            value={grubhub ? store : ""}
-            onChange={(e) => setStore(e.target.value)}
+            value={dining}
+            onChange={(e) => {
+              setDining(e.target.value);
+              if (e.target.value) setShops([]);
+            }}
             className={clsx(grubhub && "border-action bg-action-soft ring-2 ring-action/20")}
           >
             <option value="">Pick a campus dining spot…</option>

@@ -163,9 +163,9 @@ export async function postRequest(input: orders.NewRequestInput): Promise<Action
   redirect(`/orders/${result.data!.id}?posted=1`);
 }
 
-export async function claim(requestId: string, etaMinutes: number) {
+export async function claim(requestId: string, etaMinutes: number, storeId?: string) {
   const userId = await requireUser();
-  return done(await orders.claimRequest(userId, requestId, etaMinutes));
+  return done(await orders.claimRequest(userId, requestId, etaMinutes, storeId));
 }
 
 export async function releaseClaim(requestId: string) {

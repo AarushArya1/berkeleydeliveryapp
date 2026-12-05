@@ -13,7 +13,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import * as orders from "@/lib/orders";
 import * as battle from "@/lib/battle";
-import { BATTLE_POINTS, FLOOR_BATTLE, MAX_CODE_ATTEMPTS } from "@/lib/config";
+import { BATTLE_POINTS, FLOOR_BATTLE, MAX_CODE_ATTEMPTS, getStore } from "@/lib/config";
 import { signedPhotoUrl } from "@/lib/storage";
 import { money } from "@/lib/format";
 import { serializeItems } from "@/lib/items";
@@ -21,6 +21,7 @@ import { supabasePublicKey, supabaseUrl } from "@/lib/supabase/env";
 import type { DartRequest } from "@/lib/types";
 // @ts-expect-error resolved by the esbuild alias in run.mjs
 import { flushAfter } from "next/server";
+import { quote } from "@/lib/fees";
 
 const BASE_URL = process.env.E2E_BASE_URL?.replace(/\/$/, "");
 const RUN_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -383,7 +384,58 @@ async function main() {
     check("the request form offers Gateway Cafe under campus dining", nf.status === 200 && nf.html.includes("Gateway Cafe"), nf.status);
   }
 
+  await multiStore(requester, runner, input);
   await floorBattle(requester, runner, input);
+}
+
+// --- "Any of these stores" ---------------------------------------------------
+
+async function multiStore(requester: TestUser, runner: TestUser, input: OrderInput) {
+  section("8b. Orders that can come from any of several stores");
+  const { error: missing } = await db.from("requests").select("store_options").limit(1);
+  if (missing) {
+    console.log("  (skipped: run supabase/migrations/0009_multi_store.sql first)");
+    return;
+  }
+  const options = ["walgreens-telegraph", "cvs-telegraph", "target-shattuck"];
+  check("all three test stores exist", options.every((id) => getStore(id) && !getStore(id)!.grubhub), options);
+  check("a shop can't be mixed with campus dining", !(await orders.createRequest(requester.id, { ...input, stores: ["target-shattuck", "monsoon-kitchens"], grubhubCode: "AB12" })).ok);
+  check("an unknown store is rejected", !(await orders.createRequest(requester.id, { ...input, stores: ["target-shattuck", "nope"] })).ok);
+
+  const r = must(await orders.createRequest(requester.id, { ...input, store: options[0], stores: options, items: `${input.items} (any store)` }), "posted with three stores");
+  const mid = (r as { data: { id: string } }).data.id;
+  created.requests.push(mid);
+  let m = await getReq(mid);
+  const q = quote(input.maxPriceCents, options, input.zone);
+  check("all three stores saved, first one as the store", JSON.stringify(m.store_options) === JSON.stringify(options) && m.store === options[0], m.store_options);
+  check("fee and distance use the farthest store", m.distance_miles === q.miles && m.runner_fee_cents === q.runnerFeeCents && q.miles === Math.max(...options.map((id) => quote(input.maxPriceCents, id, input.zone).miles)), { m: m.distance_miles, q });
+
+  const { data: feed } = await runner.client.from("requests").select("id, store_options").eq("id", mid);
+  check("runners see the store options (RLS)", feed?.[0]?.store_options?.length === 3, feed);
+  if (BASE_URL) {
+    const run = await page(runner, "/run");
+    check("/run shows it as \"Any of\" those stores", run.status === 200 && run.html.includes("Any of Walgreens"), run.status);
+    const o = await page(runner, `/orders/${mid}`);
+    check("its page asks which store the runner is going to", o.status === 200 && o.html.includes("Which store are you going to?"), o.status);
+  }
+
+  check("claiming without picking a store fails", !(await orders.claimRequest(runner.id, mid, 15)).ok);
+  check("claiming with a store not on the list fails", !(await orders.claimRequest(runner.id, mid, 15, "safeway-shattuck")).ok);
+  must(await orders.claimRequest(runner.id, mid, 15, "cvs-telegraph"), "claimed for CVS");
+  m = await getReq(mid);
+  check("the runner's pick is saved as the store", m.status === "claimed" && m.store === "cvs-telegraph" && m.store_options?.length === 3, m.store);
+
+  must(await orders.releaseClaim(runner.id, mid), "runner released it");
+  m = await getReq(mid);
+  check("back on the list with all three stores", m.status === "open" && m.store_options?.length === 3, m.status);
+  must(await orders.claimRequest(runner.id, mid, 15, "target-shattuck"), "claimed again for Target");
+  must(await orders.markPurchased(runner.id, mid, photo("receipt"), null, 1500), "bought");
+  m = await getReq(mid);
+  check("receipt is recorded at the store they went to", m.store === "target-shattuck" && m.status !== "claimed", m.status);
+  const { data: c } = await db.from("request_codes").select("code").eq("request_id", mid).single();
+  must(await orders.completeWithCode(runner.id, mid, c!.code), "handed off with the code");
+  await flushAfter();
+  check("completed", (await getReq(mid)).status === "completed");
 }
 
 // --- Floor Battle ------------------------------------------------------------
