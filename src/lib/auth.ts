@@ -4,8 +4,9 @@ import { hasPayAccount } from "./pay";
 import { createClient } from "./supabase/server";
 import type { Profile } from "./types";
 
+/** Venmo/Zelle isn't part of sign-up: it's asked for with the first request or run. */
 export function isOnboarded(p: Profile) {
-  return Boolean(p.full_name && p.dorm && p.phone && hasPayAccount(p) && p.sms_consent_at && p.tos_accepted_at && p.home_screen_at);
+  return Boolean(p.full_name && p.dorm && p.phone && p.sms_consent_at && p.tos_accepted_at && p.home_screen_at);
 }
 
 export function isRunnerReady(p: Profile) {

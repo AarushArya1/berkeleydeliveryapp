@@ -9,7 +9,6 @@ import { Check, Smartphone } from "lucide-react";
 import { acceptTerms, markHomeScreenDone, saveProfile } from "@/app/actions";
 import { InstallGuide, useInstallState } from "@/components/install-guide";
 import { Logo, LogoMark } from "@/components/logo";
-import { PayAccountFields } from "@/components/pay-accounts";
 import { PushButton } from "@/components/push-button";
 import { ComboSelect } from "@/components/combobox";
 import { FloorPicker, JoinCelebration } from "@/components/floor-battle";
@@ -23,7 +22,7 @@ const DORM_OPTIONS = [
 ];
 
 type Done = { profile: boolean; battle: boolean; homeScreen: boolean; terms: boolean };
-type Initial = { fullName: string; dorm: string; phone: string; venmo: string; zelle: string };
+type Initial = { fullName: string; dorm: string; phone: string };
 const STEPS = ["About you", "Floor Battle", "Notifications", "Terms"] as const;
 
 export function OnboardingFlow({
@@ -78,8 +77,6 @@ function ProfileStep({ initial }: { initial: Initial }) {
   const [fullName, setFullName] = useState(initial.fullName);
   const [dorm, setDorm] = useState(initial.dorm);
   const [phone, setPhone] = useState(initial.phone);
-  const [venmo, setVenmo] = useState(initial.venmo);
-  const [zelle, setZelle] = useState(initial.zelle);
   const [smsConsent, setSmsConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -91,7 +88,7 @@ function ProfileStep({ initial }: { initial: Initial }) {
         e.preventDefault();
         setError(null);
         start(async () => {
-          const r = await saveProfile({ fullName, dorm, phone, venmo, zelle, smsConsent });
+          const r = await saveProfile({ fullName, dorm, phone, smsConsent });
           if (!r.ok) setError(r.error);
         });
       }}
@@ -124,7 +121,6 @@ function ProfileStep({ initial }: { initial: Initial }) {
           placeholder="(510) 555-0123"
         />
       </div>
-      <PayAccountFields venmo={venmo} zelle={zelle} onVenmo={setVenmo} onZelle={setZelle} />
       <Checkbox
         checked={smsConsent}
         onChange={(e) => setSmsConsent(e.target.checked)}
@@ -135,7 +131,7 @@ function ProfileStep({ initial }: { initial: Initial }) {
         }
       />
       <ErrorText>{error}</ErrorText>
-      <Button type="submit" full size="lg" loading={pending} disabled={!fullName || !dorm || !phone || !(venmo.trim() || zelle.trim()) || !smsConsent}>
+      <Button type="submit" full size="lg" loading={pending} disabled={!fullName || !dorm || !phone || !smsConsent}>
         Continue
       </Button>
     </form>

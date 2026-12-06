@@ -44,8 +44,6 @@ export async function saveProfile(input: {
   fullName: string;
   dorm: string;
   phone: string;
-  venmo: string;
-  zelle: string;
   smsConsent: boolean;
 }): Promise<ActionResult> {
   const userId = await requireUser();
@@ -54,12 +52,10 @@ export async function saveProfile(input: {
   if (!DORMS.includes(input.dorm)) return { ok: false, error: "Pick your dorm" };
   const phone = normalizePhone(input.phone);
   if (!phone) return { ok: false, error: "Enter a 10-digit US phone number" };
-  const pay = parsePayAccounts(input);
-  if ("error" in pay) return { ok: false, error: pay.error! };
   if (!input.smsConsent) return { ok: false, error: "Agree to order texts to continue" };
   const { error } = await admin()
     .from("profiles")
-    .update({ full_name: fullName, dorm: input.dorm, phone, ...pay, sms_consent_at: new Date().toISOString() })
+    .update({ full_name: fullName, dorm: input.dorm, phone, sms_consent_at: new Date().toISOString() })
     .eq("id", userId);
   if (error) return { ok: false, error: "Couldn't save. Try again." };
   return done({ ok: true });

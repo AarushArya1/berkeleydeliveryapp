@@ -6,6 +6,7 @@ import { Check, ChevronDown, DoorClosed, HandCoins, Lock, Minus, Plus, Ticket } 
 import { postRequest } from "@/app/actions";
 import { PriceBreakdown } from "@/components/order-bits";
 import { ComboSelect } from "@/components/combobox";
+import { PayAccountsEditor } from "@/components/pay-accounts";
 import { Button, Card, Checkbox, ErrorText, Input, Label, Notice, Select, Textarea } from "@/components/ui";
 import {
   DROPOFF_GROUPS,
@@ -76,7 +77,7 @@ export function NewRequestForm({
   const codeOk = normalizeGrubhubCode(grubhubCode).length >= GRUBHUB_CODE.minLength;
   const itemsCents = grubhub ? 0 : maxDollars * 100;
   const fee = store && zone ? quote(itemsCents, grubhub ? dining : shops, zone) : null;
-  const ready = items.trim().length >= 3 && !tooLong && store && (!grubhub || codeOk) && zone && spot.trim().length >= 2 && ack && payAck && !restricted;
+  const ready = items.trim().length >= 3 && !tooLong && store && (!grubhub || codeOk) && zone && spot.trim().length >= 2 && ack && payAck && !restricted && payMethods.length > 0;
   const methods = payMethods.map((m) => PAY_METHOD_LABEL[m]).join(" or ");
 
   function submit(e: React.FormEvent) {
@@ -292,11 +293,18 @@ export function NewRequestForm({
           <p className="mt-2 text-xs text-muted">If nobody picks it up by then, it just closes. You don&apos;t owe anything.</p>
         </section>
 
+        {payMethods.length === 0 ? (
+          <section>
+            <Label hint="One time">How will you pay your runner?</Label>
+            <PayAccountsEditor initialVenmo="" initialZelle="" submitLabel="Save and continue" />
+          </section>
+        ) : null}
+
         <section className="space-y-4">
           <div className="flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3">
             <HandCoins className="mt-0.5 size-5 shrink-0 text-action" />
             <p className="text-sm leading-relaxed">
-              <b>Pay at handoff with {methods}.</b>{" "}
+              <b>Pay at handoff with {methods || "Venmo or Zelle"}.</b>{" "}
               {grubhub ? (
                 <>
                   Your food is already paid for on Grubhub. When your runner hands it over, you pay them just the runner fee

@@ -32,7 +32,7 @@ Dart is an early MVP, built to test demand. It's a mobile web app that can be in
 
 | Step | Requester | Runner |
 | --- | --- | --- |
-| **Sign up** | @berkeley.edu email code → name, dorm, phone, **Venmo and/or Zelle** + SMS consent → add to home screen + notifications → ground rules + Terms | Same account. Before the first claim: how running works and the consequences, agree; confirm Venmo/Zelle; set the **most they'll front per order** |
+| **Sign up** | @berkeley.edu email code → name, dorm, phone + SMS consent (Venmo/Zelle is asked for with the first request or run) → add to home screen + notifications → ground rules + Terms | Same account. Before the first claim: how running works and the consequences, agree; confirm Venmo/Zelle; set the **most they'll front per order** |
 | **Post** | Items, store, max price ($10–$30), drop-off area + spot, open from 1 hr to 6 days. Sees the estimated runner fee and the most they could pay; agrees to pay at handoff | — |
 | **Grubhub pickup** | Orders and pays on Grubhub at Golden Bear Cafe, Ladle & Leaf, Monsoon Kitchens or Gateway Cafe, then posts it with the **Grubhub order code** (required). Owes only the runner fee | Sees the code after claiming, picks it up at the counter, uploads a photo of the order instead of a receipt. Fronts nothing |
 | **Find** | — | Feed filtered by the stores they're at or going to and by drop-off area (multi-select, defaults to their dorm). **Only orders at or under their max are shown.** The requester's name and exact spot stay hidden until claim |

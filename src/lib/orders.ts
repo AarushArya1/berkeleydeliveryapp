@@ -28,7 +28,7 @@ import { itemsInline } from "./items";
 import { orderUrl, sendPush, sendSms } from "./notify";
 import { uploadPhoto, validatePhoto } from "./storage";
 import { isOnboarded, isRunnerReady } from "./auth";
-import { owesRunner, payMethods } from "./pay";
+import { hasPayAccount, owesRunner, payMethods } from "./pay";
 import { awardForCompletedOrder, voidForRequest } from "./battle";
 import type { ActionResult, DartRequest, Profile, RequestStatus } from "./types";
 
@@ -117,6 +117,8 @@ export async function createRequest(userId: string, input: NewRequestInput): Pro
   const items = input.items.trim();
   const notes = input.notes.trim();
   const spot = input.spot.trim();
+  // Not asked at sign-up: needed before the first request so the runner knows how they'll be paid.
+  if (!hasPayAccount(profile!)) return fail("Add your Venmo or Zelle so your runner knows how you'll pay");
   if (items.length < 3) return fail("Tell runners what to buy");
   if (items.length > 500) return fail("Keep the item list under 500 characters");
   if (notes.length > 300) return fail("Keep notes under 300 characters");

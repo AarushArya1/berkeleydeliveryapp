@@ -18,7 +18,8 @@ import { signedPhotoUrl } from "@/lib/storage";
 import { money } from "@/lib/format";
 import { serializeItems } from "@/lib/items";
 import { supabasePublicKey, supabaseUrl } from "@/lib/supabase/env";
-import type { DartRequest } from "@/lib/types";
+import type { DartRequest, Profile } from "@/lib/types";
+import { isOnboarded } from "@/lib/auth";
 // @ts-expect-error resolved by the esbuild alias in run.mjs
 import { flushAfter } from "next/server";
 import { quote } from "@/lib/fees";
@@ -144,6 +145,17 @@ async function main() {
   };
   check("restricted items are rejected", !(await orders.createRequest(requester.id, { ...input, items: "2 beers" })).ok);
   check("over the $30 launch cap is rejected", !(await orders.createRequest(requester.id, { ...input, maxPriceCents: 5000 })).ok);
+  // Venmo/Zelle isn't part of sign-up: it's asked for with the first request.
+  const saved = await getProfileRow(requester.id);
+  await db.from("profiles").update({ venmo_username: null, zelle_contact: null }).eq("id", requester.id);
+  check("sign-up counts as finished without Venmo or Zelle", isOnboarded((await getProfileRow(requester.id)) as Profile));
+  const noPay = await orders.createRequest(requester.id, input);
+  check("but posting a request asks for Venmo or Zelle first", !noPay.ok && /Venmo or Zelle/.test(noPay.error ?? ""), noPay);
+  if (BASE_URL) {
+    const nf = await page(requester, "/wishlist/new");
+    check("the request form asks how they'll pay", nf.status === 200 && nf.html.includes("How will you pay your runner?"), nf.status);
+  }
+  await db.from("profiles").update({ venmo_username: saved.venmo_username, zelle_contact: saved.zelle_contact }).eq("id", requester.id);
   const posted = must(await orders.createRequest(requester.id, input), "request posted");
   const id = (posted as { data: { id: string } }).data.id;
   created.requests.push(id);
@@ -386,6 +398,11 @@ async function main() {
 
   await multiStore(requester, runner, input);
   await floorBattle(requester, runner, input);
+}
+
+async function getProfileRow(id: string) {
+  const { data } = await db.from("profiles").select("*").eq("id", id).single();
+  return data!;
 }
 
 // --- "Any of these stores" ---------------------------------------------------
